@@ -2,6 +2,12 @@
 
 All workspaces share one version and release together.
 
+## RealSeek Windows builds
+
+On `RealSeek/paseo`, **Publish Windows** builds `main` on push and after a successful **Sync upstream** run. A manual run on `main` retries an unpublished commit. The workflow skips a commit already published and discards a build if `main` has moved. GitHub Actions creates the release with its repository token. No npm, mobile or website credentials are required.
+
+The build takes the upstream version or the next patch after the last fork release, whichever is newer. Version changes stay in the runner checkout. The Windows installer, daemon and UI use the same version. Install a fork installer once to move from the official feed. Windows then checks the latest release on `RealSeek/paseo`, including when the old installation used Nightly.
+
 ## Two steps
 
 A release has two steps. The agent runs Preparation before approval, and the user authorizes Ship.

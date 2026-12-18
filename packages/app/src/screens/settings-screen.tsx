@@ -93,11 +93,12 @@ import { BrowserDataSection } from "@/desktop/browser/settings/browser-data-sect
 import { ExternalAppLinksRow } from "@/desktop/components/external-app-links-row";
 import { getExternalProtocolApprovalsHandle } from "@/external-protocol";
 import { IntegrationsSection } from "@/desktop/components/integrations-section";
-import { isElectronRuntime } from "@/desktop/host";
+import { getDesktopHost, isElectronRuntime } from "@/desktop/host";
 import { useDesktopSettings, type DesktopUpdateMode } from "@/desktop/settings/desktop-settings";
 import { useDesktopAppUpdater } from "@/desktop/updates/use-desktop-app-updater";
 import {
   formatVersionWithPrefix,
+  DESKTOP_RELEASES_URL,
   resolveReleaseChannelStatus,
   type ReleaseChannelStatus,
 } from "@/desktop/updates/desktop-updates";
@@ -680,7 +681,7 @@ function getUpdateConfirmDialogCopy(t: TFunction, isUpdateReady: boolean) {
   };
 }
 
-const NIGHTLY_CHANGES_URL = `https://github.com/getpaseo/paseo/releases/tag/${NIGHTLY_RELEASE_TAG}`;
+const NIGHTLY_CHANGES_URL = `${DESKTOP_RELEASES_URL}/tag/${NIGHTLY_RELEASE_TAG}`;
 
 function getReleaseChannelHint(t: TFunction, status: ReleaseChannelStatus): string {
   if (status === "nightly") return t("settings.about.releaseChannel.nightlyDescription");
@@ -864,19 +865,34 @@ function DesktopAppUpdateRow() {
 
   return (
     <>
-      <SettingsRow
-        label={t("settings.about.releaseChannel.label")}
-        hint={getReleaseChannelHint(t, releaseChannelStatus)}
-        links={releaseChannelStatus === "stable" ? undefined : nightlyLinks}
-        testID="settings-release-channel"
-      >
-        <SegmentedControl
-          value={settings.releaseChannel}
-          onValueChange={handleReleaseChannelChange}
-          options={releaseChannelOptions}
-          testID="settings-release-channel-control"
+      {getDesktopHost()?.platform === "win32" ? (
+        <SettingsRow
+          label={t("settings.about.releaseChannel.label")}
+          hint="RealSeek/paseo"
+          links={[
+            {
+              href: DESKTOP_RELEASES_URL,
+              label: t("settings.about.releaseChannel.viewChanges"),
+              testID: "settings-release-channel-view-changes",
+            },
+          ]}
+          testID="settings-release-channel"
         />
-      </SettingsRow>
+      ) : (
+        <SettingsRow
+          label={t("settings.about.releaseChannel.label")}
+          hint={getReleaseChannelHint(t, releaseChannelStatus)}
+          links={releaseChannelStatus === "stable" ? undefined : nightlyLinks}
+          testID="settings-release-channel"
+        >
+          <SegmentedControl
+            value={settings.releaseChannel}
+            onValueChange={handleReleaseChannelChange}
+            options={releaseChannelOptions}
+            testID="settings-release-channel-control"
+          />
+        </SettingsRow>
+      )}
       <View style={settingsStyles.rowBorder}>
         <SettingsRow
           label={t("settings.about.autoUpdate.label")}

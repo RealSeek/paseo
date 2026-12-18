@@ -1,7 +1,7 @@
 import { NIGHTLY_RELEASE_TAG } from "@getpaseo/protocol/release-track";
 import type { AppReleaseChannel } from "./app-update-rollout.js";
 
-const REPOSITORY = { owner: "getpaseo", repo: "paseo" } as const;
+const REPOSITORY = { owner: "RealSeek", repo: "paseo" } as const;
 
 type AppUpdateFeedProvider =
   | { provider: "github"; owner: string; repo: string }
@@ -54,8 +54,10 @@ export function configureAppUpdateFeed(
     allowDowngrade: boolean;
   },
   releaseChannel: AppReleaseChannel,
+  platform: NodeJS.Platform = process.platform,
 ): void {
-  const feed = resolveAppUpdateFeed(releaseChannel);
+  // Windows publishes one feed. Keep installs with a saved Nightly preference updating.
+  const feed = resolveAppUpdateFeed(platform === "win32" ? "stable" : releaseChannel);
   updater.setFeedURL(feed.provider);
   // A Nightly build counts as a prerelease, which would make the GitHub reader
   // pick prereleases. Stable reads only the latest release.

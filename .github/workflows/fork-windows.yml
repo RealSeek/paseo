@@ -1,0 +1,134 @@
+name: Publish Windows
+
+on:
+  push:
+    branches: [main]
+  # Sync upstream uses GITHUB_TOKEN, so its merge does not emit a second push run.
+  workflow_run:
+    workflows: ["Sync upstream"]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: fork-windows-main
+  cancel-in-progress: false
+
+jobs:
+  plan:
+    if: >-
+      github.repository == 'RealSeek/paseo' && github.ref == 'refs/heads/main' &&
+      (github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success')
+    runs-on: ubuntu-latest
+    outputs:
+      commit: ${{ steps.plan.outputs.commit }}
+      version: ${{ steps.plan.outputs.version }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: main
+          persist-credentials: false
+      - id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          commit=$(git rev-parse HEAD)
+          previous=$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" \
+            --jq '[.[] | select(.draft == false and .prerelease == false)][0].tag_name // empty')
+          if [[ -n "$previous" ]]; then
+            published=$(gh api "repos/$GITHUB_REPOSITORY/commits/$previous" --jq .sha)
+            if [[ "$published" == "$commit" ]]; then
+              echo "Already published $previous at $commit"
+              exit 0
+            fi
+          fi
+          version=$(node scripts/fork-windows-version.mjs "$previous")
+          echo "commit=$commit" >> "$GITHUB_OUTPUT"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+  build:
+    needs: plan
+    if: needs.plan.outputs.version != ''
+    runs-on: windows-latest
+    timeout-minutes: 60
+    env:
+      VERSION: ${{ needs.plan.outputs.version }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ needs.plan.outputs.commit }}
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: "22"
+          cache: npm
+      - run: node scripts/npm-retry.mjs ci
+      - name: Version the app, daemon and CLI together
+        run: npm pkg set version="$VERSION" && npm run version:sync-internal
+      - name: Package Windows and smoke test the x64 app
+        env:
+          PASEO_DESKTOP_SMOKE: "1"
+          PASEO_DESKTOP_SMOKE_ARTIFACT_DIR: ${{ runner.temp }}/desktop-smoke
+        run: npm run build:desktop -- --publish never --win nsis --x64 --arm64 -c.publish.releaseType=release -c.publish.channel=latest
+      - name: Verify the update feed and collect release files
+        run: |
+          set -euo pipefail
+          mkdir assets-windows
+          node --input-type=module <<'NODE'
+          import { readFileSync, copyFileSync } from "node:fs";
+          import { createHash } from "node:crypto";
+          import { strict as assert } from "node:assert";
+          import { load } from "js-yaml";
+          const dir = "packages/desktop/release";
+          const feed = load(readFileSync(dir + "/win-unpacked/resources/app-update.yml", "utf8"));
+          assert.equal(feed.owner + "/" + feed.repo, process.env.GITHUB_REPOSITORY);
+          const manifest = load(readFileSync(dir + "/latest.yml", "utf8"));
+          assert.equal(manifest.version, process.env.VERSION);
+          assert.ok(manifest.files.some(file => file.url.endsWith(".exe")));
+          for (const file of manifest.files) {
+            const digest = createHash("sha512").update(readFileSync(dir + "/" + file.url)).digest("base64");
+            assert.equal(digest, file.sha512, file.url);
+          }
+          copyFileSync(dir + "/latest.yml", "assets-windows/latest.yml");
+          NODE
+          cp packages/desktop/release/*.exe packages/desktop/release/*.exe.blockmap assets-windows/
+          node scripts/release-checksums.mjs assets-windows SHA256SUMS-desktop-windows.txt
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: windows
+          path: assets-windows/
+          compression-level: 0
+          retention-days: 2
+
+  publish:
+    needs: [plan, build]
+    permissions:
+      contents: write
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: windows
+          path: windows
+      - name: Publish the complete Windows update
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          COMMIT: ${{ needs.plan.outputs.commit }}
+          VERSION: ${{ needs.plan.outputs.version }}
+        run: |
+          set -euo pipefail
+          if [[ "$(gh api "repos/$GH_REPO/commits/main" --jq .sha)" != "$COMMIT" ]]; then
+            echo "A newer commit is waiting to build."
+            exit 0
+          fi
+          gh release create "v$VERSION" windows/* --target "$COMMIT" --latest \
+            --title "Paseo $VERSION for Windows · RealSeek" \
+            --notes "Windows x64 and ARM64 installers from RealSeek/paseo@$COMMIT. Install once to receive subsequent updates from this fork."

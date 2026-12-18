@@ -5,13 +5,12 @@ import { getIsElectronMac } from "@/constants/platform";
 import { useSidebarCallouts } from "@/contexts/sidebar-callout-context";
 import {
   buildMacAppleSiliconDownloadUrl,
+  DESKTOP_RELEASES_URL,
   getDesktopRuntimeInfo,
   type DesktopRuntimeInfo,
 } from "@/desktop/updates/desktop-updates";
 import { useStableEvent } from "@/hooks/use-stable-event";
 import { openExternalUrl } from "@/utils/open-external-url";
-
-const FALLBACK_DOWNLOAD_URL = "https://paseo.sh/download";
 
 function RosettaCalloutDescription({ t }: { t: ReturnType<typeof useTranslation>["t"] }) {
   return (
@@ -32,7 +31,7 @@ export function RosettaCalloutSource() {
 
   const openDownload = useStableEvent(() => {
     const downloadUrl =
-      buildMacAppleSiliconDownloadUrl(runtimeInfo?.appVersion) ?? FALLBACK_DOWNLOAD_URL;
+      buildMacAppleSiliconDownloadUrl(runtimeInfo?.appVersion) ?? DESKTOP_RELEASES_URL;
     void openExternalUrl(downloadUrl);
   });
 

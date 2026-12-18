@@ -4,6 +4,7 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { PUBLISH_WORKSPACES } from "./publish-release-packages.mjs";
+import { windowsVersion } from "./fork-windows-version.mjs";
 import {
   compareReleaseVersions,
   computeNextReleaseVersion,
@@ -15,6 +16,14 @@ import {
 } from "./release-version-utils.mjs";
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+
+test("the Windows fork advances independently between upstream releases", () => {
+  assert.equal(windowsVersion("0.21.6", ""), "0.21.6");
+  assert.equal(windowsVersion("0.21.6", "v0.21.6"), "0.21.7");
+  assert.equal(windowsVersion("0.21.7", "v0.21.9"), "0.21.10");
+  assert.equal(windowsVersion("0.22.0", "v0.21.9"), "0.22.0");
+  assert.equal(windowsVersion("0.21.6", "v0.21.999"), "0.22.0");
+});
 
 test("computes the next beta patch from a stable version", () => {
   assert.equal(computeNextReleaseVersion("0.1.59", "beta-patch"), "0.1.60-beta.1");

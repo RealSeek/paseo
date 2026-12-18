@@ -14,7 +14,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { configureAppUpdateFeed } from "./app-update-feed";
 import type { AppReleaseChannel } from "./app-update-rollout";
 
-const RELEASES_PATH = "/getpaseo/paseo/releases";
+const RELEASES_PATH = "/RealSeek/paseo/releases";
 // GitHub's releases.atom lists this many of the newest releases.
 const ATOM_FEED_SIZE = 10;
 
@@ -146,7 +146,7 @@ type Reader = (updater: HarnessUpdater) => void;
 /** The configuration Paseo shipped before Nightly, reading app-update.yml's GitHub feed. */
 function shippedReader(channel: "stable" | "beta"): Reader {
   return (updater) => {
-    updater.setFeedURL({ provider: "github", owner: "getpaseo", repo: "paseo" });
+    updater.setFeedURL({ provider: "github", owner: "RealSeek", repo: "paseo" });
     updater.allowPrerelease = channel === "beta";
     updater.channel = channel === "beta" ? "beta" : "latest";
     updater.allowDowngrade = false;
@@ -156,7 +156,7 @@ function shippedReader(channel: "stable" | "beta"): Reader {
 /** The configuration ElectronAppUpdateRuntime applies in this version. */
 function currentReader(channel: AppReleaseChannel): Reader {
   return (updater) => {
-    configureAppUpdateFeed(updater, channel);
+    configureAppUpdateFeed(updater, channel, "darwin");
   };
 }
 
@@ -199,6 +199,20 @@ function githubWithStableHistory(): FakeGitHub {
   }
   return github;
 }
+
+it("updates Windows installs from the fork even with a saved Nightly preference", async () => {
+  const github = new FakeGitHub();
+  github.publishStable("0.21.7");
+  for (const channel of ["stable", "nightly"] as const) {
+    const updater = new HarnessUpdater("0.21.6", userDataPath, github);
+    Reflect.set(updater, "_testOnlyOptions", { platform: "win32" });
+    configureAppUpdateFeed(updater, channel, "win32");
+    const result = await updater.checkForUpdates();
+    expect(result?.isUpdateAvailable).toBe(true);
+    expect(result?.updateInfo.version).toBe("0.21.7");
+    expect(updater.allowDowngrade).toBe(false);
+  }
+});
 
 describe("updates across 30 Nightlies followed by a Stable", () => {
   it("keeps the shipped readers on Stable and the Nightly reader on the newest Nightly", async () => {
