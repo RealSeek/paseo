@@ -36,6 +36,7 @@ import { ClaudeAgentClient } from "./providers/claude/agent.js";
 import { CodexAppServerAgentClient } from "./providers/codex-app-server-agent.js";
 import { CopilotACPAgentClient } from "./providers/copilot-acp-agent.js";
 import { CursorACPAgentClient } from "./providers/cursor-acp-agent.js";
+import { DshDesktopAgentClient } from "./providers/dsh-desktop-agent.js";
 import { GenericACPAgentClient } from "./providers/generic-acp-agent.js";
 import { KimiACPAgentClient } from "./providers/kimi-acp-agent.js";
 import { KiroACPAgentClient } from "./providers/kiro-acp-agent.js";
@@ -165,6 +166,7 @@ const PROVIDER_CONTRACTS: Record<string, ProviderContract> = {
   claude: { supportsLaunchWrap: true },
   codex: { supportsLaunchWrap: true },
   copilot: { supportsLaunchWrap: true },
+  dsh: { supportsLaunchWrap: true },
   opencode: { supportsLaunchWrap: true },
   pi: { supportsLaunchWrap: true },
   omp: { supportsLaunchWrap: true },
@@ -193,6 +195,7 @@ const PROVIDER_CLIENT_FACTORIES: Record<string, ProviderClientFactory> = {
       logger,
       runtimeSettings,
     }),
+  dsh: (logger, runtimeSettings) => new DshDesktopAgentClient(logger, runtimeSettings),
   cursor: (logger, runtimeSettings) =>
     new CursorACPAgentClient({
       logger,

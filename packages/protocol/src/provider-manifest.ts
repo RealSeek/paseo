@@ -256,6 +256,15 @@ export const AGENT_PROVIDER_DEFINITIONS: AgentProviderDefinition[] = [
     modes: COPILOT_MODES,
   },
   {
+    id: "dsh",
+    label: "DSH Desktop",
+    description: "DeepSeek Harness with DSH Desktop models, MCP servers and runtime plugins",
+    docsUrl: "https://github.com/anywhere-labs/dsh-desktop",
+    catalogRefresh: "on_demand",
+    defaultModeId: null,
+    modes: [],
+  },
+  {
     id: "opencode",
     label: "OpenCode",
     description: "Open-source coding assistant with multi-provider model support",

@@ -56,6 +56,7 @@ import {
   writeCopilotProviderMode,
 } from "./copilot-acp-agent.js";
 import { GenericACPAgentClient } from "./generic-acp-agent.js";
+import { prepareDesktopProfile } from "./dsh-desktop-agent.js";
 import { parseKiroExtensionCommands } from "./kiro-acp-agent.js";
 import type { AgentStreamEvent } from "../agent-sdk-types.js";
 import type {
@@ -1013,6 +1014,38 @@ describe("mapACPUsage", () => {
       cachedInputTokens: 5,
     });
   });
+});
+
+test("DSH Desktop uses the installed bundles and re-reads the desktop model on reload", async ({
+  onTestFinished,
+}) => {
+  const home = await mkdtemp(path.join(tmpdir(), "paseo-dsh-"));
+  onTestFinished(() => rm(home, { recursive: true, force: true }));
+  const desktop = path.join(home, "profiles", "desktop");
+  const modules = path.join(desktop, "node_modules");
+  await mkdir(modules, { recursive: true });
+  const bundles = ["@deepseek-ai/dsh-base", "@deepseek-ai/dsh-web-app", "dshmarket", "example"];
+  const manifest = JSON.stringify({ dsh: { profile: { bundles } } });
+  await writeFile(path.join(desktop, "package.json"), manifest);
+  const patch = path.join(desktop, "cordis.patch.yml");
+  for (const model of ["first", "second"]) {
+    await writeFile(
+      patch,
+      `- id: agent-default-model\n  config: { provider: local, model: ${model} }\n`,
+    );
+    const args = await prepareDesktopProfile(home);
+    const dir = path.join(home, "profiles", args[1]);
+    expect(args.slice(2, 5)).toEqual(["--patch", patch, "--patch"]);
+    expect(JSON.parse(await readFile(args[5], "utf8"))).toEqual([
+      { id: "acp", config: { provider: "local", model } },
+    ]);
+    expect(
+      JSON.parse(await readFile(path.join(dir, "package.json"), "utf8")).dsh.profile.bundles,
+    ).toEqual(["@deepseek-ai/dsh-base", "@deepseek-ai/dsh-acp-app", "example"]);
+    await writeFile(path.join(modules, "marker"), model);
+    expect(await readFile(path.join(dir, "node_modules", "marker"), "utf8")).toBe(model);
+  }
+  expect(await readFile(path.join(desktop, "package.json"), "utf8")).toBe(manifest);
 });
 
 describe("ACP context-window usage", () => {

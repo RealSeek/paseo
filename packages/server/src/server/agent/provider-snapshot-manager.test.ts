@@ -505,7 +505,7 @@ describe("ProviderSnapshotManager public surface", () => {
     try {
       const ids = manager.listRegisteredProviderIds();
       expect(ids).toEqual(
-        expect.arrayContaining(["claude", "codex", "opencode", "copilot", "pi", "omp"]),
+        expect.arrayContaining(["claude", "codex", "copilot", "dsh", "opencode", "pi", "omp"]),
       );
     } finally {
       manager.destroy();
@@ -1062,6 +1062,7 @@ describe("ProviderSnapshotManager public surface", () => {
         claude: { enabled: false },
         codex: { enabled: false },
         copilot: { enabled: false },
+        dsh: { enabled: false },
         opencode: { enabled: false },
         pi: { enabled: false },
       },
@@ -1069,7 +1070,7 @@ describe("ProviderSnapshotManager public surface", () => {
     try {
       const entries = await manager.listProviders({ cwd: "/tmp/project", wait: true });
       const providers = entries.map((entry) => entry.provider).sort();
-      expect(providers).toEqual(["claude", "codex", "copilot", "omp", "opencode", "pi"]);
+      expect(providers).toEqual(["claude", "codex", "copilot", "dsh", "omp", "opencode", "pi"]);
       for (const entry of entries) {
         expect(entry.enabled).toBe(false);
         expect(entry.status).toBe("unavailable");
@@ -3718,7 +3719,7 @@ test("result identity covers content, metadata and status while unchanged refres
 });
 
 const PUBLICATION_PROVIDERS = Object.fromEntries(
-  ["claude", "codex", "copilot", "opencode", "pi", "omp"].map((provider) => [
+  ["claude", "codex", "copilot", "dsh", "opencode", "pi", "omp"].map((provider) => [
     provider,
     { enabled: provider === "codex" },
   ]),

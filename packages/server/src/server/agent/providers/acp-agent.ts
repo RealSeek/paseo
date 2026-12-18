@@ -477,6 +477,12 @@ export type ACPCatalogModelResolver = (
   context: ACPCatalogModelResolverContext,
 ) => Promise<AgentModelDefinition[]>;
 
+type PrepareACPLaunch = (env: Record<string, string>) => Promise<{
+  command: string;
+  args: string[];
+  env: Record<string, string>;
+}>;
+
 interface ACPAgentClientOptions {
   provider: string;
   // Provider id usage sources match a session against; ACP sessions without one report no usage.
@@ -484,6 +490,7 @@ interface ACPAgentClientOptions {
   logger: Logger;
   runtimeSettings?: ProviderRuntimeSettings;
   defaultCommand: [string, ...string[]];
+  prepareLaunch?: PrepareACPLaunch;
   defaultModes?: AgentMode[];
   catalogModelResolver?: ACPCatalogModelResolver;
   modelTransformer?: (models: AgentModelDefinition[]) => AgentModelDefinition[];
@@ -519,6 +526,7 @@ interface ACPAgentSessionOptions {
   logger: Logger;
   runtimeSettings?: ProviderRuntimeSettings;
   defaultCommand: [string, ...string[]];
+  prepareLaunch?: PrepareACPLaunch;
   defaultModes: AgentMode[];
   modelTransformer?: (models: AgentModelDefinition[]) => AgentModelDefinition[];
   sessionResponseTransformer?: (response: SessionStateResponse) => SessionStateResponse;
@@ -1094,6 +1102,7 @@ export class ACPAgentClient implements AgentClient {
   protected readonly logger: Logger;
   protected readonly runtimeSettings?: ProviderRuntimeSettings;
   protected readonly defaultCommand: [string, ...string[]];
+  private readonly prepareLaunch?: PrepareACPLaunch;
   protected readonly defaultModes: AgentMode[];
   private readonly catalogModelResolver?: ACPCatalogModelResolver;
   private readonly modelTransformer?: (models: AgentModelDefinition[]) => AgentModelDefinition[];
@@ -1142,6 +1151,7 @@ export class ACPAgentClient implements AgentClient {
     });
     this.runtimeSettings = options.runtimeSettings;
     this.defaultCommand = options.defaultCommand;
+    this.prepareLaunch = options.prepareLaunch;
     this.defaultModes = options.defaultModes ?? [];
     this.catalogModelResolver = options.catalogModelResolver;
     this.modelTransformer = options.modelTransformer;
@@ -1189,6 +1199,7 @@ export class ACPAgentClient implements AgentClient {
         logger: this.logger,
         runtimeSettings: this.runtimeSettings,
         defaultCommand: this.defaultCommand,
+        prepareLaunch: this.prepareLaunch,
         defaultModes: this.defaultModes,
         modelTransformer: this.modelTransformer,
         sessionResponseTransformer: this.sessionResponseTransformer,
@@ -1247,6 +1258,7 @@ export class ACPAgentClient implements AgentClient {
       logger: this.logger,
       runtimeSettings: this.runtimeSettings,
       defaultCommand: this.defaultCommand,
+      prepareLaunch: this.prepareLaunch,
       defaultModes: this.defaultModes,
       modelTransformer: this.modelTransformer,
       sessionResponseTransformer: this.sessionResponseTransformer,
@@ -1757,15 +1769,16 @@ export class ACPAgentClient implements AgentClient {
     client: ACPClient = this.buildProbeClient(),
     ownsProcessGroup = false,
   ): Promise<ACPProcessTransport> {
-    const { command, args } = await this.resolveLaunchCommand();
+    const envOptions = { runtimeSettings: this.runtimeSettings, overlays: [launchEnv] };
+    const prepared = await this.prepareLaunch?.(createProviderEnv(envOptions));
+    const { command, args } = prepared ?? (await this.resolveLaunchCommand());
     const detached = ownsProcessGroup && process.platform !== "win32";
     const child = spawnProcess(command, args, {
       cwd: process.cwd(),
       detached,
-      ...createProviderEnvSpec({
-        runtimeSettings: this.runtimeSettings,
-        overlays: [launchEnv],
-      }),
+      ...(prepared
+        ? { env: prepared.env, envMode: "internal" }
+        : createProviderEnvSpec(envOptions)),
       stdio: ["pipe", "pipe", "pipe"],
     });
     assertChildWithPipes(child);
@@ -2094,6 +2107,7 @@ export class ACPAgentSession implements AgentSession, ACPClient {
   private readonly logger: Logger;
   private readonly runtimeSettings?: ProviderRuntimeSettings;
   private readonly defaultCommand: [string, ...string[]];
+  private readonly prepareLaunch?: PrepareACPLaunch;
   private readonly defaultModes: AgentMode[];
   protected readonly modelTransformer?: (models: AgentModelDefinition[]) => AgentModelDefinition[];
   private readonly sessionResponseTransformer?: (
@@ -2192,6 +2206,7 @@ export class ACPAgentSession implements AgentSession, ACPClient {
     this.logger = options.logger.child({ module: "agent", provider: options.provider });
     this.runtimeSettings = options.runtimeSettings;
     this.defaultCommand = options.defaultCommand;
+    this.prepareLaunch = options.prepareLaunch;
     this.defaultModes = options.defaultModes;
     this.modelTransformer = options.modelTransformer;
     this.sessionResponseTransformer = options.sessionResponseTransformer;
@@ -3578,7 +3593,7 @@ export class ACPAgentSession implements AgentSession, ACPClient {
     return resolveResumeProcessCwd(this.config.cwd, this.resumePurpose);
   }
 
-  private async spawnProcess(): Promise<SpawnedACPProcess> {
+  private async resolveSessionCommand(): Promise<{ command: string; args: string[] }> {
     const prefix = await resolveProviderLaunch({
       commandConfig: this.runtimeSettings?.command,
       defaultBinary: this.defaultCommand[0],
@@ -3588,15 +3603,21 @@ export class ACPAgentSession implements AgentSession, ACPClient {
       throw new Error(`${this.provider} command '${this.defaultCommand[0]}' not found`);
     }
 
-    const command = prefix.command;
-    const args = [...prefix.args, ...this.defaultCommand.slice(1)];
+    return { command: prefix.command, args: [...prefix.args, ...this.defaultCommand.slice(1)] };
+  }
+
+  private async spawnProcess(): Promise<SpawnedACPProcess> {
+    const prepared = await this.prepareLaunch?.(this.harnessEnvironment);
+    const { command, args } = prepared ?? (await this.resolveSessionCommand());
     const child = spawnProcess(command, args, {
       wrap: this.wrap,
       cwd: await this.resolveProcessCwd(),
-      ...createProviderEnvSpec({
-        runtimeSettings: this.runtimeSettings,
-        overlays: [this.launchEnv],
-      }),
+      ...(prepared
+        ? { env: prepared.env, envMode: "internal" }
+        : createProviderEnvSpec({
+            runtimeSettings: this.runtimeSettings,
+            overlays: [this.launchEnv],
+          })),
       stdio: ["pipe", "pipe", "pipe"],
     });
     assertChildWithPipes(child);

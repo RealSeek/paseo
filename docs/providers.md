@@ -118,7 +118,9 @@ tool without asking (Claude Code's `plan`, `dontAsk` and `auto` modes, Codex wit
 
 Extend `ACPAgentClient` from `packages/server/src/server/agent/providers/acp-agent.ts`. The base class handles process spawning, stdio transport, session lifecycle, streaming, permissions, and model discovery. You provide configuration (command, modes, capabilities) and optionally override `isAvailable()` for auth checks.
 
-The only built-in ACP provider today is `copilot` (`copilot-acp-agent.ts`). `GenericACPAgentClient` (`generic-acp-agent.ts`) is also ACP-based but is used for user-defined custom providers configured via `extends: "acp"` overrides — see [docs/custom-providers.md](custom-providers.md).
+Built-in ACP providers include `copilot` and `dsh`. `GenericACPAgentClient` handles user-defined custom providers configured via `extends: "acp"` overrides — see [custom providers](custom-providers.md).
+
+DSH NEXT reserves the `desktop` profile for Electron. Configure models, MCP servers and trusted plugins there. Paseo starts the bundled Windows CLI or a `dsh` on PATH with a generated `paseo-desktop-acp` profile. It shares Desktop's installed modules and loads its user patch on each launch. Only runtime plugins work over ACP. Settings panels and other web UI stay in DSH NEXT. Reload an idle agent to pick up changes and refresh the provider catalog after adding models. Keep using the separate `deepseek-harness-native` provider for conversations created by that plugin.
 
 Copilot custom agents are exposed through ACP session config, not the slash-command list. When custom agents are available, Copilot returns a select config option with `id: "agent"` and `category: "_agent"`; Paseo maps that to the `agent` provider feature. Copilot uses the agent display name as the option value, and the blank value means the default Copilot agent.
 
