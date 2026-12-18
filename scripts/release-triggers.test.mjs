@@ -168,8 +168,16 @@ test("publishing or editing the rolling prerelease deploys nothing", () => {
   }
 });
 
-test("only the Nightly workflow runs on a schedule, and it stays off until enabled", () => {
-  assert.deepEqual(startedWorkflows({ name: "schedule" }), [".github/workflows/nightly.yml"]);
+test("only Nightly and the fork's upstream sync have schedules", () => {
+  const sync = ".github/workflows/sync-upstream.yml";
+  assert.deepEqual(startedWorkflows({ name: "schedule" }), [".github/workflows/nightly.yml", sync]);
+  const github = { repository: "RealSeek/paseo", ref: "refs/heads/main" };
+  assert.deepEqual(runningJobs(sync, { github }), ["sync"]);
+  assert.deepEqual(runningJobs(sync, { github: { ...github, repository: "getpaseo/paseo" } }), []);
+  assert.deepEqual(runningJobs(sync, { github: { ...github, ref: "refs/heads/feature" } }), []);
+});
+
+test("Nightly stays off until enabled", () => {
   assert.deepEqual(triggersOf(workflows.get(".github/workflows/nightly.yml")).schedule, [
     { cron: "0 22 * * *" },
   ]);

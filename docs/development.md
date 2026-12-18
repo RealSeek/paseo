@@ -5,6 +5,12 @@
 - Node.js (see `.tool-versions` for exact version)
 - npm workspaces (comes with Node)
 
+## Syncing the RealSeek fork
+
+Enable GitHub Actions once on `RealSeek/paseo`. **Sync upstream** merges the parent repository's `main` into the fork's `main` daily at 08:17 UTC. Run it on demand from **Actions → Sync upstream → Run workflow**. It uses the repository token and needs no personal token.
+
+If GitHub reports a merge conflict, the fork stays at its previous commit. Merge `getpaseo/paseo`'s `main` into the fork locally, resolve the conflicting files, and push the merge. The next scheduled run picks up from there.
+
 ## Running the dev server
 
 ```bash
