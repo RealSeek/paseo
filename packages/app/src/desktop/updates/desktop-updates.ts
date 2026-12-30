@@ -257,12 +257,20 @@ export function formatVersionWithPrefix(version: string | null | undefined): str
 
 export function buildMacAppleSiliconDownloadUrl(version: string | null | undefined): string | null {
   const normalizedVersion = normalizeVersionForComparison(version);
-  // Nightlies have no version tag; the download page links the newest one.
+  // Older Nightly releases are pruned, so leave Nightlies to the download page.
   if (!normalizedVersion || isNightlyVersion(normalizedVersion)) {
     return null;
   }
 
   return `${DESKTOP_RELEASES_URL}/download/v${normalizedVersion}/Paseo-${normalizedVersion}-arm64.dmg`;
+}
+
+export function buildNightlyChangesUrl(appVersion: string | null | undefined): string {
+  const normalizedVersion = normalizeVersionForComparison(appVersion);
+  if (normalizedVersion && isNightlyVersion(normalizedVersion)) {
+    return `${DESKTOP_RELEASES_URL}/tag/v${normalizedVersion}`;
+  }
+  return DESKTOP_RELEASES_URL;
 }
 
 export function buildDaemonUpdateDiagnostics(result: LocalDaemonUpdateResult): string {
