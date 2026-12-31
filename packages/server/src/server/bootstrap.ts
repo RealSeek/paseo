@@ -1269,6 +1269,7 @@ async function assemblePaseoDaemon({
     wsServer?.resolveVoiceCallerContext(agentId)?.enableVoiceTools === true;
   const initialAgentManagerState = providerSnapshotManager.getAgentManagerProviderState();
   const agentManager = new AgentManager({
+    providerSnapshotManager,
     managedMcp: await ManagedMcp.open(config.paseoHome, logger),
     pluginLifecycle: pluginRuntime,
     pluginSessions: pluginRuntime,

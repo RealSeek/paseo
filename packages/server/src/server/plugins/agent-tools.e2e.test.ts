@@ -514,17 +514,30 @@ test("reloading a plugin retires its old attachments, and both the agent MCP and
   }
 }, 60_000);
 
-test("SSH discovers saved servers live and requires a separate approval for each remote operation", async () => {
+test("SSH follows the calling agent's live mode and keeps server visibility and locks", async () => {
   const { Server, utils } = await import("ssh2");
   const root = fileURLToPath(new URL("../../../../../plugins/", import.meta.url));
   let finish!: () => void;
   const blocked = new Promise<void>((resolve) => {
     finish = resolve;
   });
-  const recorder = recordingProvider(true, { beforeTurnComplete: async () => blocked });
+  const launches: { config: AgentSessionConfig; context?: AgentLaunchContext }[] = [];
+  const testClient = (id: string) =>
+    createTestAgentClient(id, {
+      capabilities: { supportsNativePaseoTools: true },
+      availableModes: [],
+      beforeTurnComplete: async () => blocked,
+      onLaunch: (entry) => {
+        launches.push(entry);
+      },
+    });
   const daemon = await createTestPaseoDaemon({
     daemonVersion: "0.23.2",
-    agentClients: { codex: recorder.provider },
+    agentClients: {
+      codex: testClient("codex"),
+      claude: testClient("claude"),
+      copilot: testClient("copilot"),
+    },
     pluginsEnabled: false,
     builtinPlugins: new BuiltinPluginLoader(root, ["ssh-servers"]),
   });
@@ -560,13 +573,9 @@ test("SSH discovers saved servers live and requires a separate approval for each
     const rpc = (method: string, input: unknown) =>
       client.invokePluginRpc("ssh-servers", method, input);
     const manager = daemon.daemon.agentManager;
-    const open = async () => {
-      const agent = await manager.createAgent(
-        { provider: "codex", cwd: daemon.workDir },
-        undefined,
-        {},
-      );
-      const { config, context } = recorder.launches.at(-1)!;
+    const open = async (provider = "codex") => {
+      const agent = await manager.createAgent({ provider, cwd: daemon.workDir }, undefined, {});
+      const { config, context } = launches.at(-1)!;
       expect(config.daemonAppendSystemPrompt).toContain("ssh_list_servers");
       const catalog = context!.paseoTools!;
       await client.sendMessage(agent.id, "Check the remote server", {
@@ -578,6 +587,7 @@ test("SSH discovers saved servers live and requires a separate approval for each
       return { id: agent.id, catalog };
     };
     const { id: agentId, catalog } = await open();
+    await manager.applyAgentConfig(agentId, { modeId: "auto" });
     const discover = async () =>
       (await catalog.executeTool("ssh_list_servers", {})).structuredContent;
     expect(await discover()).toEqual({ servers: [] });
@@ -632,6 +642,7 @@ test("SSH discovers saved servers live and requires a separate approval for each
     });
     await subscription.ready;
     const other = await open();
+    await manager.applyAgentConfig(other.id, { modeId: "full-access" });
     const visibility = (id: string, enabled: boolean) =>
       rpc("ssh.manage", { action: "visibility", name: p.name, agentId: id, enabled });
     await visibility(other.id, false);
@@ -643,7 +654,7 @@ test("SSH discovers saved servers live and requires a separate approval for each
         .isError,
     ).toBe(true);
     expect(await discover()).toEqual(available);
-    for (const allow of [false, true, true]) {
+    for (const allow of [false, true]) {
       const before = commands.length;
       const call = run();
       await expect.poll(() => events.at(-1)?.pending.length).toBe(1);
@@ -659,6 +670,12 @@ test("SSH discovers saved servers live and requires a separate approval for each
       else expect(result.isError).toBe(true);
       await expect.poll(() => events.at(-1)?.pending.length).toBe(0);
     }
+    await manager.applyAgentConfig(agentId, { modeId: "full-access" });
+    const eventCount = events.length;
+    const direct = await run();
+    expect(direct.structuredContent).toMatchObject({ exitCode: 0, output: "test host" });
+    expect(events.slice(eventCount).some((event) => event.pending.length)).toBe(false);
+    await manager.applyAgentConfig(agentId, { modeId: "auto-review" });
     const canceled = run();
     await expect.poll(() => events.at(-1)?.pending.length).toBe(1);
     const stale = events.at(-1)!.pending[0].id;
@@ -669,7 +686,20 @@ test("SSH discovers saved servers live and requires a separate approval for each
     );
     await subscription.release();
     expect(commands).toEqual(["hostname", "hostname"]);
+    for (const [provider, modeId] of [
+      ["claude", "bypassPermissions"],
+      ["copilot", "allow-all"],
+    ] as const) {
+      const session = await open(provider);
+      await manager.applyAgentConfig(session.id, { modeId });
+      const result = await session.catalog.executeTool("ssh_execute", {
+        server: p.name,
+        command: "hostname",
+      });
+      expect(result.structuredContent).toMatchObject({ exitCode: 0, output: "test host" });
+    }
     await visibility(agentId, true);
+    await manager.applyAgentConfig(agentId, { modeId: "full-access" });
     await rpc("ssh.manage", { action: "lock", name: p.name });
     expect(await discover()).toEqual({ servers: [{ name: p.name, ready: false }] });
     expect((await run()).isError).toBe(true);

@@ -189,6 +189,8 @@ export interface PluginHookChecks {
 
 export interface PluginHookAgent {
   id: string;
+  /** True on tool calls when the current mode explicitly allows unattended execution. */
+  readonly isUnattendedMode?: boolean;
   workspaceId: string | null;
   parentAgentId: string | null;
   provider: string;

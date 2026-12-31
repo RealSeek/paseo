@@ -294,7 +294,7 @@ export default async function contribute(server: PluginServerContext) {
       AbortSignal.timeout(timeoutSeconds * 1000),
     ]);
     const session = sessions.get(name);
-    // Only reconnect after this command was approved. A temporary connection
+    // Only reconnect after the approval policy allows this command. A temporary connection
     // belongs to this call, so cancellation cannot close another call's channel.
     const temporary = !session && onDemand(p) ? new Login(request.agentId) : undefined;
     const abortLogin = () => temporary?.cancel();
@@ -342,7 +342,7 @@ export default async function contribute(server: PluginServerContext) {
   const run = defineAgentTool({
     name: "ssh_execute",
     description:
-      "Run one approved command on a saved Paseo server from ssh_list_servers. Use successive calls for multi-step tasks. Each call starts a fresh remote shell. Check exitCode, output and truncated. Never include credentials.",
+      "Run one command on a saved Paseo server from ssh_list_servers. Paseo handles approvals based on the current agent mode. Each call starts a fresh remote shell. Check exitCode, output and truncated. Never include credentials.",
     input: commandInput,
     async execute({ server: name, command, timeoutSeconds = 60 }, { agent, signal }) {
       if (!command.trim() || /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u.test(command))
@@ -362,7 +362,7 @@ export default async function contribute(server: PluginServerContext) {
         command,
         timeoutSeconds,
       };
-      const allowed = await requestApproval(request, signal);
+      const allowed = agent.isUnattendedMode === true || (await requestApproval(request, signal));
       if (!allowed || profiles.get(name) !== p || hidden.get(agent.id)?.has(name) || !unlocked(p))
         throw new Error("SSH command declined or expired. Do not retry automatically.");
       return runApproved(request, p, signal);

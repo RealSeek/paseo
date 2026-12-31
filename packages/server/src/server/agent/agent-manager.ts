@@ -137,6 +137,7 @@ import {
 } from "./provider-switch/index.js";
 import type { AgentOwner } from "./agent-owner.js";
 import type { ManagedMcp } from "./managed-mcp.js";
+import type { ProviderSnapshotManager } from "./provider-snapshot-manager.js";
 import type {
   AgentTimelineFetchOptions,
   AgentTimelineFetchResult,
@@ -813,6 +814,7 @@ type FirstSessionOrigin =
 
 export interface AgentManagerOptions {
   managedMcp?: ManagedMcp;
+  providerSnapshotManager?: Pick<ProviderSnapshotManager, "classifyMode">;
   pluginLifecycle?: PluginLifecycle;
   /** An internal workspace makes every agent created inside it internal. */
   clients?: ProviderClientMap;
@@ -1697,6 +1699,7 @@ export class AgentManager {
   private mcpBaseUrl: string | null;
   private readonly mcpTokenRegistry: AgentMcpTokenRegistry;
   readonly managedMcp?: ManagedMcp;
+  private readonly providerSnapshotManager: AgentManagerOptions["providerSnapshotManager"];
   private readonly launchingAgents = new Set<string>();
   private readonly pluginSessions: PluginSessionsRuntime | undefined;
   private paseoToolsEnabled = true;
@@ -1725,6 +1728,7 @@ export class AgentManager {
 
   constructor(options: AgentManagerOptions) {
     this.managedMcp = options.managedMcp;
+    this.providerSnapshotManager = options.providerSnapshotManager;
     this.pluginLifecycle = options.pluginLifecycle;
     this.pluginSessions = options.pluginSessions;
     this.timeline = options.timeline ?? new AgentTimeline();
@@ -2059,8 +2063,6 @@ export class AgentManager {
     input,
     signal,
   }: PluginToolCall): Promise<AgentToolResult> {
-    const agent = this.getAgent(agentId);
-    if (!agent || agent.lifecycle === "closed") throw new Error(`Agent is not live: ${agentId}`);
     if (!this.pluginSessions) throw new Error("Plugin tools are unavailable");
     await this.refreshPluginTools(agentId);
     const tool = this.getPluginTools(agentId).find(
@@ -2068,10 +2070,25 @@ export class AgentManager {
     );
     if (!tool) return { isError: true, text: `Plugin tool is not available: ${toolName}` };
     const record = await this.registry?.get(agentId);
+    // Read the mode after asynchronous refreshes. Changing mode does not rebuild a tool catalog.
+    const agent = this.getAgent(agentId);
+    if (!agent || agent.lifecycle === "closed") throw new Error(`Agent is not live: ${agentId}`);
+    // Only the selected mode counts here. Provider options like auto_accept are independent.
+    const unattended =
+      agent.currentModeId &&
+      this.providerSnapshotManager?.classifyMode({
+        provider: agent.provider,
+        cwd: agent.cwd,
+        modeId: agent.currentModeId,
+        availableModes: agent.availableModes,
+      }).isUnattended;
     return this.pluginSessions.callTool(
       tool.pluginId,
       tool.pluginInstanceId,
-      describeHookAgent({ ...agent, title: record?.title ?? agent.config.title }),
+      {
+        ...describeHookAgent({ ...agent, title: record?.title ?? agent.config.title }),
+        ...(unattended && { isUnattendedMode: true }),
+      },
       tool.name,
       input,
       signal,

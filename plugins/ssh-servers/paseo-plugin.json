@@ -1,6 +1,6 @@
 {
   "id": "ssh-servers",
   "name": "SSH",
-  "description": "Manage server connections and approve remote commands in chat.",
+  "description": "Manage SSH servers and run remote commands using the current agent's approval mode.",
   "requirements": { "paseo": ">=0.23.2" }
 }

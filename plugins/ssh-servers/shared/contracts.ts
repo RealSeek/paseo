@@ -34,7 +34,7 @@ export const commandInput = z.strictObject({
     .string()
     .min(1)
     .max(8192)
-    .describe("One remote shell command, shown to the user for approval"),
+    .describe("One remote shell command. Paseo applies the current agent's approval policy."),
   timeoutSeconds: z.number().int().min(1).max(300).optional(),
 });
 const approval = z.object({

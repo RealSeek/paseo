@@ -564,6 +564,7 @@ export const PluginProcessRequestSchema: z.ZodType<PluginProcessRequest> = z.dis
         agent: z
           .object({
             id: z.string(),
+            isUnattendedMode: z.boolean().optional(),
             workspaceId: z.string().nullable(),
             parentAgentId: z.string().nullable(),
             provider: z.string(),
