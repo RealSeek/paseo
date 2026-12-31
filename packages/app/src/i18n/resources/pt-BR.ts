@@ -2971,6 +2971,8 @@ export const ptBR: TranslationResources = {
         alwaysUseFilename: "Sempre usar para {{filename}}",
         option: "{{title}} — {{owner}}",
         builtin: {
+          document: "Documento",
+          media: "Mídia",
           owner: "Paseo",
           markdown: "Markdown",
           html: "HTML",

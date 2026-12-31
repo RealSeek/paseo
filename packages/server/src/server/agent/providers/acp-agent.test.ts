@@ -3991,8 +3991,10 @@ describe("ACPAgentSession", () => {
       constructor(
         private readonly httpCap: boolean | undefined,
         config: AgentSessionConfig,
+        managedMcpNames?: readonly string[],
       ) {
         super(config, {
+          managedMcpNames,
           provider: "test-acp",
           logger: createTestLogger(),
           defaultCommand: ["test-acp", "serve"],
@@ -4044,6 +4046,28 @@ describe("ACPAgentSession", () => {
       cwd: "/tmp/paseo-acp-test",
       mcpServers: [{ name: "local", command: "node", args: ["mcp.js"], env: [] }],
     });
+
+    const managed = new CapabilityTestSession(
+      false,
+      {
+        provider: "test-acp",
+        cwd: "/tmp/paseo-acp-test",
+        mcpServers: { shared: { type: "http", url: "http://127.0.0.1:1234/mcp" } },
+      },
+      ["shared"],
+    );
+    await managed.initializeNewSession();
+    expect(newSession).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        mcpServers: [
+          expect.objectContaining({
+            name: "shared",
+            command: process.execPath,
+            args: expect.arrayContaining([expect.stringMatching(/managed-mcp-relay\.[tj]s$/)]),
+          }),
+        ],
+      }),
+    );
 
     const supported = new CapabilityTestSession(true, {
       provider: "test-acp",

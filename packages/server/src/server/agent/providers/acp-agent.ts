@@ -1,3 +1,4 @@
+import { asManagedStdio } from "../managed-mcp-transport.js";
 import type { ProviderOptions } from "@getpaseo/protocol/agent-types";
 import { parseMcpToolName } from "@getpaseo/protocol/mcp-tool-name";
 import { readFileStamp } from "../../../utils/file-stamp.js";
@@ -525,6 +526,7 @@ interface ACPAgentClientOptions {
 }
 
 interface ACPAgentSessionOptions {
+  managedMcpNames?: readonly string[];
   provider: string;
   usageProvider?: string;
   logger: Logger;
@@ -1223,6 +1225,7 @@ export class ACPAgentClient implements AgentClient {
         capabilities: this.resolveCapabilities(providerOptions),
         configuredModelIds: options?.configuredModelIds,
         agentId: launchContext?.agentId,
+        managedMcpNames: launchContext?.managedMcpNames,
         launchEnv: launchContext?.env,
         wrap: launchContext?.wrap,
         extensionCommandsParser: this.extensionCommandsParser,
@@ -1279,6 +1282,7 @@ export class ACPAgentClient implements AgentClient {
       resumePurpose: options?.purpose,
       configuredModelIds: options?.configuredModelIds,
       agentId: launchContext?.agentId,
+      managedMcpNames: launchContext?.managedMcpNames,
       launchEnv: launchContext?.env,
       wrap: launchContext?.wrap,
       extensionCommandsParser: this.extensionCommandsParser,
@@ -2137,6 +2141,7 @@ export class ACPAgentSession implements AgentSession, ACPClient {
     thinkingOptionId: string,
   ) => Promise<void>;
   private readonly agentId?: string;
+  private readonly managedMcpNames: readonly string[];
   private readonly launchEnv?: Record<string, string>;
   private readonly wrap?: AgentLaunchContext["wrap"];
   private readonly usageProvider?: string;
@@ -2226,6 +2231,7 @@ export class ACPAgentSession implements AgentSession, ACPClient {
     this.thinkingOptionWriter = options.thinkingOptionWriter;
     this.availableModes = options.defaultModes;
     this.agentId = options.agentId;
+    this.managedMcpNames = options.managedMcpNames ?? [];
     this.launchEnv = options.launchEnv;
     this.wrap = options.wrap;
     this.usageProvider = options.usageProvider;
@@ -3751,7 +3757,18 @@ export class ACPAgentSession implements AgentSession, ACPClient {
     if (!this.baseCapabilities.supportsMcpServers) {
       return [];
     }
-    const servers = normalizeMcpServers(this.config.mcpServers);
+    const configured = { ...this.config.mcpServers };
+    for (const name of this.managedMcpNames) {
+      const config = configured[name];
+      if (
+        config &&
+        config.type !== "stdio" &&
+        this.agentCapabilities?.mcpCapabilities?.[config.type] !== true
+      ) {
+        configured[name] = asManagedStdio(config);
+      }
+    }
+    const servers = normalizeMcpServers(configured);
     if (this.agentCapabilities?.mcpCapabilities?.http === false) {
       return servers.filter((server) => !("type" in server && server.type === "http"));
     }

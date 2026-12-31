@@ -48,7 +48,7 @@ import type {
   ProviderUpdateReport,
   ProviderUpdateResult,
 } from "@getpaseo/plugin/server/provider";
-import type { PaseoToolCatalog } from "./tools/types.js";
+import type { PaseoToolCatalog, PaseoToolDefinition } from "./tools/types.js";
 
 export { AGENT_MODE_PERMISSION_TIERS, normalizeAgentModelDefinition };
 export type {
@@ -442,6 +442,8 @@ export interface AgentLaunchContext {
   /** Launch-only plugin MCP servers and their owners; never persisted. */
   mcpServers?: Record<string, McpServerConfig>;
   mcpServerOwners?: Record<string, string>;
+  /** Names supplied by the host for this launch only. */
+  managedMcpNames?: readonly string[];
   agentId?: string;
   env?: Record<string, string>;
   /** Spawn the harness as `[...wrap, command, ...args]`. Selected by a plugin hook; never persisted. */
@@ -456,6 +458,7 @@ export interface AgentLaunchContext {
    * AgentSessionConfig; providers may adapt it to their native tool surface.
    */
   paseoTools?: PaseoToolCatalog;
+  nativePluginTools?: readonly PaseoToolDefinition[];
 }
 
 export interface AgentCreateSessionOptions {
@@ -784,6 +787,8 @@ export interface NativeSessionStoreInstance {
 }
 
 export interface AgentClient {
+  /** Plugin tools this provider can expose directly alongside Paseo's MCP server. */
+  readonly nativePluginTools?: readonly string[];
   /**
    * Internal identity of a native session store shared across provider profiles. Pass `instance`
    * for one with its own directory: its launch is not resolved yet, so the settings do not show it.

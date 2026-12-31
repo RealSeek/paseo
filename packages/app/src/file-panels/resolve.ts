@@ -21,6 +21,8 @@ export interface FilePanelCandidate {
   files: FilePanelFiles;
   /** The only kind of file a built-in panel reads. Plugin panels are offered for any kind. */
   fileKind?: FilePanelFileKind;
+  /** A data grid can coexist with the text editor for CSV, TSV and JSON Lines. */
+  keepSource?: boolean;
 }
 
 export interface FilePanelResolution<Candidate> {
@@ -126,7 +128,7 @@ export function resolveFilePanel<Candidate extends FilePanelCandidate>(input: {
       matchesFiles(file, candidate.files),
   );
   const claimedByBuiltin = matching.some(
-    (candidate) => candidate.builtin && candidate.files !== "all",
+    (candidate) => candidate.builtin && candidate.files !== "all" && !candidate.keepSource,
   );
   const candidates = claimedByBuiltin
     ? matching.filter((candidate) => !isBuiltinFloor(candidate))

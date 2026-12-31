@@ -55,7 +55,10 @@ export async function createPaseoMcpServer(
 ): Promise<McpServer> {
   const { McpServer } = await import("@modelcontextprotocol/server");
   // Declaring the capability up front keeps tools/list answering with an empty list.
-  const server = new McpServer(info, { capabilities: { tools: {} } });
+  const server = new McpServer(info, {
+    capabilities: { tools: {} },
+    instructions: catalog.teamInstructions,
+  });
 
   for (const tool of catalog.tools.values()) {
     server.registerTool(

@@ -622,6 +622,7 @@ function wrapClientProvider(
       return inner.capabilities;
     },
     nativeSessionStoreKey: inner.nativeSessionStoreKey?.bind(inner),
+    nativePluginTools: inner.nativePluginTools,
     catalogRefresh: inner.catalogRefresh,
     supportsLaunchWrap,
     createSession: async (config, launchContext, options) =>

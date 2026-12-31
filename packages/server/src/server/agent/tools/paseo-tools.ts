@@ -4301,7 +4301,8 @@ function createToolCatalog(
     },
   );
 
-  registerPluginTools({
+  const catalog = toCatalog();
+  catalog.teamInstructions = registerPluginTools({
     agentManager,
     callerAgentId,
     scope,
@@ -4311,7 +4312,7 @@ function createToolCatalog(
     builtinNames,
     policy: options.paseoToolPolicy,
   });
-  return toCatalog();
+  return catalog;
 }
 
 interface ArchiveWorktreeCommandContext {

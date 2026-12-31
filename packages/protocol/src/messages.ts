@@ -1,4 +1,11 @@
 import { AgentMessageSchema } from "./agent-message.js";
+import { ManagedMcpRequestSchema, ManagedMcpResponseSchema } from "./managed-mcp.js";
+import {
+  PreviewRequestSchema,
+  PreviewResponseSchema,
+  GithubBoardRequestSchema,
+  GithubBoardResponseSchema,
+} from "./workspace-library.js";
 import {
   AgentQueueCollection,
   ArchivedAgentHead,
@@ -3851,6 +3858,8 @@ export const ClearAgentAttentionMessageSchema = z.object({
 
 export const ClientHeartbeatMessageSchema = z.object({
   type: z.literal("client_heartbeat"),
+  alertIdleMinutes: z.number().int().min(0).max(30).optional(),
+  notifyFocusedAgent: z.boolean().optional(),
   deviceType: z.enum(["web", "mobile"]),
   focusedAgentId: z.string().nullable(),
   // COMPAT(terminalFocusHeartbeat): added in v0.1.97, remove optional default after 2026-12-13 once old clients no longer send heartbeats without terminal focus.
@@ -4534,6 +4543,9 @@ export const SessionInboundMessageSchema = z.discriminatedUnion("type", [
   ForgeSearchRequestSchema,
   GitHubSearchRequestSchema,
   DirectorySuggestionsRequestSchema,
+  PreviewRequestSchema,
+  GithubBoardRequestSchema,
+  ManagedMcpRequestSchema,
   PaseoWorktreeListRequestSchema,
   PaseoWorktreeArchiveRequestSchema,
   CreatePaseoWorktreeRequestSchema,
@@ -4877,6 +4889,9 @@ export const ServerInfoStatusPayloadSchema = z
         forgeSearch: z.boolean().optional(),
         // COMPAT(daemonStatusRpc): added in v0.1.76, remove gate after 2026-11-18.
         daemonStatusRpc: z.boolean().optional(),
+        workspaceLibrary: z.boolean().optional(),
+        managedMcp: z.boolean().optional(),
+        enhancedAlerts: z.boolean().optional(),
         tailscale: z.boolean().optional(),
         // COMPAT(connectedClients): added in v0.19.0, remove gate after 2027-06-01.
         connectedClients: z.boolean().optional(),
@@ -6428,6 +6443,7 @@ export const SetAgentTimelineSubscriptionResponseMessageSchema = z.object({
 export const AgentAttentionRequiredMessageSchema = z.object({
   type: z.literal("agent_attention_required"),
   payload: z.object({
+    permissionKind: z.enum(["question", "plan"]).optional(),
     subscriptionId: z.string().optional(),
     agentId: z.string(),
     reason: z.enum(["finished", "error", "permission"]),
@@ -9274,6 +9290,9 @@ export const SessionOutboundMessageSchema = z.discriminatedUnion("type", [
   ForgeSearchResponseSchema,
   GitHubSearchResponseSchema,
   DirectorySuggestionsResponseSchema,
+  PreviewResponseSchema,
+  GithubBoardResponseSchema,
+  ManagedMcpResponseSchema,
   PaseoWorktreeListResponseSchema,
   PaseoWorktreeArchiveResponseSchema,
   CreatePaseoWorktreeResponseSchema,

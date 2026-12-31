@@ -3316,6 +3316,106 @@ describe("Codex app-server provider", () => {
     }
   });
 
+  test("shows native SSH commands and their results in Codex history", async () => {
+    const item = {
+      type: "dynamicToolCall",
+      id: "call-1",
+      tool: "ssh_execute",
+      arguments: { server: "test", command: "hostname" },
+    };
+    expect(await threadItemToTimeline({ ...item, status: "inProgress" })).toMatchObject({
+      type: "tool_call",
+      callId: item.id,
+      name: item.tool,
+      status: "running",
+    });
+    expect(
+      await threadItemToTimeline({
+        ...item,
+        status: "completed",
+        success: true,
+        contentItems: [{ type: "inputText", text: "local-test" }],
+      }),
+    ).toMatchObject({
+      type: "tool_call",
+      callId: item.id,
+      status: "completed",
+      detail: { input: item.arguments, output: "local-test" },
+    });
+  });
+
+  test("Codex advertises native SSH without duplicating MCP tools and routes only current thread calls", async () => {
+    const appServer = createFakeCodexAppServer({
+      initialize: () => ({ userAgent: "codex/0.178.0" }),
+    });
+    const handler = vi.fn(async () => ({ content: [{ type: "text", text: "staging" }] }));
+    const session = await createProviderWithFakeAppServer(appServer).createSession(
+      createConfig({
+        mcpServers: { paseo: { type: "http", url: "http://127.0.0.1:6767/_internal/mcp/agents" } },
+      }),
+      {
+        nativePluginTools: [
+          {
+            name: "ssh_list_servers",
+            description: "Saved servers",
+            group: "plugin",
+            scope: "agent",
+            permission: "workspace.write",
+            handler,
+          },
+        ],
+      },
+    );
+    try {
+      await session.startTurn("check staging");
+      expect(await appServer.waitForRequest("thread/start")).toMatchObject({
+        dynamicTools: [
+          {
+            name: "ssh_list_servers",
+            type: "function",
+            deferLoading: false,
+            inputSchema: { type: "object" },
+          },
+        ],
+        config: { "mcp_servers.paseo": { disabled_tools: ["ssh_list_servers"] } },
+      });
+      const started = waitForNextEvent(session, "turn_started");
+      appServer.startsTurn({ threadId: "thread-1", turnId: "turn-1" });
+      await started;
+      async function call(id: number, threadId: string) {
+        appServer.child.stdout.write(
+          JSON.stringify({
+            id,
+            method: "item/tool/call",
+            params: {
+              threadId,
+              turnId: "turn-1",
+              callId: String(id),
+              tool: "ssh_list_servers",
+              arguments: {},
+            },
+          }) + "\n",
+        );
+        const response = () =>
+          appServer.requests().find((msg) => msg.id === id && "result" in msg)?.result;
+        await expect.poll(response).toBeTruthy();
+        return response();
+      }
+      expect(await call(451, "other")).toMatchObject({ success: false });
+      expect(await call(452, "thread-1")).toEqual({
+        success: true,
+        contentItems: [{ type: "inputText", text: "staging" }],
+      });
+      expect(handler).toHaveBeenCalledTimes(1);
+      expect(session.describePersistence()?.metadata?.nativePluginTools).toEqual([
+        "ssh_list_servers",
+      ]);
+      appServer.completeTurn();
+    } finally {
+      await session.close();
+    }
+  });
+
   test("injects MCP servers as per-server dotted overrides so alias -c mcp_servers.* entries survive", async () => {
     const appServer = createFakeCodexAppServer();
     const session = await createProviderWithFakeAppServer(appServer).createSession(

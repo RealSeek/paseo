@@ -7,6 +7,8 @@ import { ZoomableImage } from "@/components/zoomable-viewport/image";
 import { useSessionStore } from "@/stores/session-store";
 import { FileHtmlPreview } from "./html-preview";
 import { FilePanelLoading } from "./loading";
+import { DocumentPanel } from "@/workspace-library/document";
+import { MediaPlayer } from "@/workspace-library/media";
 import { FileMarkdownPreview } from "./markdown-preview";
 import { TextFilePanel, type TextFilePreviewProps } from "./source/panel";
 import type { RenderingFilePanel, SourceFilePanel } from "./catalog";
@@ -74,7 +76,16 @@ function FilePanelError({ message }: { message: string }) {
   );
 }
 
+function MediaPanel({ file }: BuiltinFilePanelProps) {
+  const url = useFileUrl(file);
+  if (url.status === "loading") return <FilePanelLoading />;
+  if (url.status === "error") return <FilePanelError message={url.error.message} />;
+  return <MediaPlayer url={url.url} audio={file.mimeType.startsWith("audio/")} />;
+}
+
 const components = {
+  "builtin:document": DocumentPanel,
+  "builtin:media": MediaPanel,
   "builtin:markdown": MarkdownPanel,
   "builtin:html": HtmlPanel,
   "builtin:image": ImagePanel,

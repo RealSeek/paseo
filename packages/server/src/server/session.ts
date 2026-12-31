@@ -928,6 +928,8 @@ function workspaceLabelErrorCode(error: unknown): string {
 }
 
 interface ClientActivity {
+  alertIdleMinutes?: number;
+  notifyFocusedAgent?: boolean;
   deviceType: "web" | "mobile";
   focusedAgentId: string | null;
   focusedTerminalId: string | null;
@@ -4399,6 +4401,12 @@ export class Session {
         return this.checkoutSession.handleBranchSuggestionsRequest(msg);
       case "directory_suggestions_request":
         return this.handleDirectorySuggestionsRequest(msg);
+      case "workspace.preview.request":
+        return this.handlePreview(msg);
+      case "github.board.request":
+        return this.handleGithubBoard(msg);
+      case "managed_mcp.request":
+        return this.handleManagedMcp(msg);
       case "checkout.diff.get.request":
         return this.checkoutSession.handleReadDiffRequest(msg);
       case "subscribe_checkout_diff_request":
@@ -6986,6 +6994,8 @@ export class Session {
    * Handle client heartbeat for activity tracking
    */
   private handleClientHeartbeat(msg: {
+    alertIdleMinutes?: number;
+    notifyFocusedAgent?: boolean;
     deviceType: "web" | "mobile";
     focusedAgentId: string | null;
     focusedTerminalId?: string | null;
@@ -7001,6 +7011,8 @@ export class Session {
     const previousFocusedAgentId = metadata.activity?.focusedAgentId ?? null;
     const previousFocusedTerminalId = metadata.activity?.focusedTerminalId ?? null;
     metadata.activity = {
+      alertIdleMinutes: msg.alertIdleMinutes,
+      notifyFocusedAgent: msg.notifyFocusedAgent,
       deviceType: msg.deviceType,
       focusedAgentId: msg.focusedAgentId,
       focusedTerminalId,
@@ -7205,6 +7217,69 @@ export class Session {
       });
       throw error;
     }
+  }
+
+  private async handlePreview(
+    msg: Extract<SessionInboundMessage, { type: "workspace.preview.request" }>,
+  ): Promise<void> {
+    const { requestId, workspaceId, query } = msg;
+    try {
+      const workspace = await this.workspaceRegistry.get(workspaceId);
+      if (!workspace || workspace.archivedAt) throw new Error("Workspace unavailable");
+      const { previewDocument } = await import("./session/files/documents.js");
+      const result = await previewDocument(
+        workspace.cwd,
+        query,
+        (relativePath) =>
+          !this.daemonState.reachesDaemonState({ cwd: workspace.cwd, relativePath }) &&
+          (!this.authorization.hasScope() ||
+            this.scopeResolver.allowsFileRead(workspace.cwd, relativePath)),
+      );
+      this.emit({
+        type: "workspace.preview.response",
+        payload: { requestId, result, error: null },
+      });
+    } catch (error) {
+      this.emit({
+        type: "workspace.preview.response",
+        payload: { requestId, result: null, error: getErrorMessage(error) },
+      });
+    }
+    return;
+  }
+
+  private async handleManagedMcp(
+    msg: Extract<SessionInboundMessage, { type: "managed_mcp.request" }>,
+  ): Promise<void> {
+    const { requestId, action } = msg;
+    try {
+      const store = this.agentManager.managedMcp;
+      if (!store) throw new Error("Managed MCP is unavailable");
+      const result = await store.request(action);
+      this.emit({ type: "managed_mcp.response", payload: { requestId, error: null, ...result } });
+    } catch (error) {
+      this.emit({
+        type: "managed_mcp.response",
+        payload: { requestId, error: getErrorMessage(error) },
+      });
+    }
+  }
+
+  private async handleGithubBoard(
+    msg: Extract<SessionInboundMessage, { type: "github.board.request" }>,
+  ): Promise<void> {
+    const { requestId, query } = msg;
+    try {
+      const { githubBoard } = await import("../services/github-board.js");
+      const result = await githubBoard(query);
+      this.emit({ type: "github.board.response", payload: { requestId, result, error: null } });
+    } catch (error) {
+      this.emit({
+        type: "github.board.response",
+        payload: { requestId, result: null, error: getErrorMessage(error) },
+      });
+    }
+    return;
   }
 
   private async handleDirectorySuggestionsRequest(msg: DirectorySuggestionsRequest): Promise<void> {

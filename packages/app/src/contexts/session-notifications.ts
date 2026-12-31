@@ -50,7 +50,7 @@ const findLatestAssistantMessageText = (items: StreamItem[]): string | null => {
   return null;
 };
 
-const getLatestPermissionRequest = (
+export const getLatestPermissionRequest = (
   session: SessionState | undefined,
   agentId: string,
 ): NotificationPermissionRequest | null => {
@@ -115,6 +115,7 @@ export function deliverAgentAttentionOsNotification(input: {
   };
   appState?: string;
   isActivelyVisible?: boolean;
+  notifyFocused?: boolean;
   session: SessionState | undefined;
   attentionNotified: Map<string, number>;
   preferences: NotificationPreferences;
@@ -124,7 +125,7 @@ export function deliverAgentAttentionOsNotification(input: {
   const isActivelyVisible =
     input.isActivelyVisible ?? getIsAppActivelyVisible(input.appState ?? "active");
   const isAwayFromAgent = !isActivelyVisible || attentionFocusedAgentId !== input.params.agentId;
-  if (!isAwayFromAgent) {
+  if (!isAwayFromAgent && !input.notifyFocused) {
     return false;
   }
 

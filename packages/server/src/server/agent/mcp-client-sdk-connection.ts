@@ -32,8 +32,14 @@ async function openClient(
     return await withDeadline(
       (async () => {
         await client.connect(createTransport(input));
-        const listed = await client.listTools();
-        return { client, tools: listed.tools };
+        const tools: McpClientTool[] = [];
+        let cursor: string | undefined;
+        do {
+          const page = await client.listTools(cursor ? { cursor } : undefined);
+          tools.push(...page.tools);
+          cursor = page.nextCursor;
+        } while (cursor);
+        return { client, tools };
       })(),
       SERVER_TIMEOUT_MS,
       () => new Error(`MCP server did not connect within ${SERVER_TIMEOUT_MS / 1000} seconds`),

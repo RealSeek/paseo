@@ -4,6 +4,7 @@ import { parseNotificationOpenTarget, WEB_NOTIFICATION_CLICK_EVENT } from "@/not
 import { isNative } from "@/constants/platform";
 
 interface OsNotificationPayload {
+  silent?: boolean;
   title: string;
   body?: string;
   data?: Record<string, unknown>;
@@ -160,6 +161,7 @@ export async function sendOsNotification(payload: OsNotificationPayload): Promis
     const granted = await ensureNotificationPermission();
     if (granted) {
       const notification = new NotificationConstructor(payload.title, {
+        ...(payload.silent ? { silent: true } : {}),
         body: payload.body,
         data: payload.data,
         icon: getWebNotificationIconUrl(),

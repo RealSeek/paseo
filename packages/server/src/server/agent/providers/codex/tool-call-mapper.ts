@@ -175,6 +175,17 @@ const CodexMcpToolCallItemSchema = z
   })
   .passthrough();
 
+const CodexDynamicToolCallItemSchema = z.object({
+  type: z.literal("dynamicToolCall"),
+  id: z.string().min(1),
+  tool: z.string().min(1),
+  namespace: z.string().nullish(),
+  arguments: z.unknown(),
+  status: z.string(),
+  success: z.boolean().nullish(),
+  contentItems: z.array(z.object({ text: z.string().optional() })).nullish(),
+});
+
 const CodexWebSearchItemSchema = z
   .object({
     type: z.literal("webSearch"),
@@ -214,6 +225,7 @@ const CodexToolThreadItemSchema = z.discriminatedUnion("type", [
   CodexCommandExecutionItemSchema,
   CodexFileChangeItemSchema,
   CodexMcpToolCallItemSchema,
+  CodexDynamicToolCallItemSchema,
   CodexWebSearchItemSchema,
 ]);
 
@@ -221,6 +233,7 @@ const CodexThreadItemSchema = z.discriminatedUnion("type", [
   CodexCommandExecutionItemSchema,
   CodexFileChangeItemSchema,
   CodexMcpToolCallItemSchema,
+  CodexDynamicToolCallItemSchema,
   CodexWebSearchItemSchema,
   CodexCollabAgentToolCallItemSchema,
   CodexSubAgentActivityItemSchema,
@@ -1155,6 +1168,22 @@ function mapThreadItemToNormalizedEnvelope(
       return mapFileChangeItem(item, options);
     case "mcpToolCall":
       return mapMcpToolCallItem(item, options);
+    case "dynamicToolCall": {
+      const output =
+        item.contentItems
+          ?.map((part) => part.text)
+          .filter(Boolean)
+          .join("\n") || null;
+      const error = item.success === false ? { message: output ?? "Tool call failed" } : null;
+      return {
+        callId: item.id,
+        name: item.namespace ? `${item.namespace}.${item.tool}` : item.tool,
+        input: item.arguments,
+        output,
+        error,
+        status: normalizeToolCallStatus(item.status, error, output),
+      };
+    }
     case "webSearch":
       return mapWebSearchItem(item);
     default: {

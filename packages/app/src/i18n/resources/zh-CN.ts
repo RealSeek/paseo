@@ -2925,6 +2925,8 @@ export const zhCN: TranslationResources = {
         alwaysUseFilename: "始终用于 {{filename}}",
         option: "{{title}} — {{owner}}",
         builtin: {
+          document: "文档",
+          media: "音视频",
           owner: "Paseo",
           markdown: "Markdown",
           html: "HTML",

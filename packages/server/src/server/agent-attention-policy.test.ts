@@ -21,6 +21,22 @@ describe("computeNotificationPlan", () => {
   const staleAtMs = nowMs - PRESENCE_THRESHOLD_MS - 1;
   const presentAtMs = nowMs - PRESENCE_THRESHOLD_MS + 1;
 
+  it("uses each window's idle timeout and hands delivery to push when all have expired", () => {
+    const plan = (minutes: number) =>
+      computeNotificationPlan({
+        allStates: [
+          state({ lastActivityAtMs: staleAtMs }),
+          state({ lastActivityAtMs: nowMs - 4 * 60_000, alertIdleMinutes: minutes }),
+        ],
+        focusTarget: null,
+        pushEligible: true,
+        nowMs,
+      });
+    expect(plan(5).inAppRecipientIndex).toBe(1);
+    expect(plan(0).inAppRecipientIndex).toBe(1);
+    expect(plan(3).shouldPush).toBe(true);
+  });
+
   it("does not suppress notifications when a focused client is stale", () => {
     const staleFocused = state({
       focusedAgentId: "agent-1",

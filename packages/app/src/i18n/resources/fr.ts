@@ -3020,6 +3020,8 @@ export const fr: TranslationResources = {
         alwaysUseFilename: "Toujours utiliser pour {{filename}}",
         option: "{{title}} — {{owner}}",
         builtin: {
+          document: "Document",
+          media: "Média",
           owner: "Paseo",
           markdown: "Markdown",
           html: "HTML",

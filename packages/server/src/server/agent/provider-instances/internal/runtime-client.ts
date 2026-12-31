@@ -81,6 +81,7 @@ const MEMBER_PHASE: { [K in keyof AgentClient]-?: MemberPhase<K> } = {
   capabilities: "negotiated",
   catalogRefresh: "static",
   supportsLaunchWrap: "static",
+  nativePluginTools: "static",
   installation: "static",
   nativeSessionStoreKey: "static",
   declareConfiguredModels: "static",

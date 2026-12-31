@@ -1,0 +1,6 @@
+{
+  "id": "ssh-servers",
+  "name": "SSH",
+  "description": "Manage server connections and approve remote commands in chat.",
+  "requirements": { "paseo": ">=0.23.2" }
+}

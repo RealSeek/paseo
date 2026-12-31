@@ -372,6 +372,9 @@ async function resolveMcpCreateAgent(
     }),
     createOptions: {
       ...(Object.keys(intent.labels).length > 0 ? { labels: intent.labels } : {}),
+      ...(intent.parentAgentId && parentAgent?.metadata?.["paseo-team.mode"]
+        ? { metadata: { "paseo-team.mode": parentAgent.metadata["paseo-team.mode"] } }
+        : {}),
       workspaceId: intent.workspaceId,
       owner: input.owner,
       background: inheritAgentBackground(input.background, parentAgent),

@@ -61,6 +61,8 @@ export interface PaseoToolDefinition extends PaseoToolConfig {
 
 export interface PaseoToolCatalog {
   tools: ReadonlyMap<string, PaseoToolDefinition>;
+  /** Only present when this agent can actually use the team's orchestration tools. */
+  teamInstructions?: string;
   getTool(name: string): PaseoToolDefinition | undefined;
   executeTool(
     name: string,

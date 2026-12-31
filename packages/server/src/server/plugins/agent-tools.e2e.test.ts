@@ -514,6 +514,159 @@ test("reloading a plugin retires its old attachments, and both the agent MCP and
   }
 }, 60_000);
 
+test("SSH discovers saved servers live and requires a separate approval for each remote operation", async () => {
+  const { Server, utils } = await import("ssh2");
+  const root = fileURLToPath(new URL("../../../../../plugins/", import.meta.url));
+  let finish!: () => void;
+  const blocked = new Promise<void>((resolve) => {
+    finish = resolve;
+  });
+  const recorder = recordingProvider(true, { beforeTurnComplete: async () => blocked });
+  const daemon = await createTestPaseoDaemon({
+    daemonVersion: "0.23.2",
+    agentClients: { codex: recorder.provider },
+    pluginsEnabled: false,
+    builtinPlugins: new BuiltinPluginLoader(root, ["ssh-servers"]),
+  });
+  const client = new DaemonClient({
+    url: `ws://127.0.0.1:${daemon.port}/ws`,
+    appVersion: "0.23.2",
+  });
+  const commands: string[] = [];
+  const ssh = new Server(
+    { hostKeys: [utils.generateKeyPairSync("ed25519").private] },
+    (connection) => {
+      connection.on("error", () => {});
+      connection.on("authentication", (ctx) => {
+        if (ctx.method === "password" && ctx.password === "fixture-secret") ctx.accept();
+        else ctx.reject(["password"]);
+      });
+      connection.on("session", (accept) => {
+        accept().on("exec", (open, _reject, info) => {
+          commands.push(info.command);
+          const channel = open();
+          channel.write("test host");
+          channel.exit(0);
+          channel.end();
+        });
+      });
+    },
+  );
+  try {
+    await new Promise<void>((resolve) => ssh.listen(0, "127.0.0.1", resolve));
+    const address = ssh.address();
+    if (!address || typeof address === "string") throw new Error("Expected a loopback port");
+    await client.connect();
+    const rpc = (method: string, input: unknown) =>
+      client.invokePluginRpc("ssh-servers", method, input);
+    const manager = daemon.daemon.agentManager;
+    const open = async () => {
+      const agent = await manager.createAgent(
+        { provider: "codex", cwd: daemon.workDir },
+        undefined,
+        {},
+      );
+      const { config, context } = recorder.launches.at(-1)!;
+      expect(config.daemonAppendSystemPrompt).toContain("ssh_list_servers");
+      const catalog = context!.paseoTools!;
+      await client.sendMessage(agent.id, "Check the remote server", {
+        activeTurnBehavior: "steer",
+      });
+      await expect
+        .poll(() => manager.getActiveCaller(agent.id)?.account.permissions)
+        .toContain("daemon.manage");
+      return { id: agent.id, catalog };
+    };
+    const { id: agentId, catalog } = await open();
+    const discover = async () =>
+      (await catalog.executeTool("ssh_list_servers", {})).structuredContent;
+    expect(await discover()).toEqual({ servers: [] });
+    const p = {
+      name: "fixture",
+      host: "127.0.0.1",
+      user: "alice",
+      auth: "password",
+      port: address.port,
+    };
+    const login = (fingerprint?: string) =>
+      rpc("ssh.connect", { profile: { ...p, fingerprint }, secret: "fixture-secret", save: true });
+    const first = (await login()) as { status: string; fingerprint: string };
+    expect(first.status).toBe("verify");
+    await expect(login("SHA256:" + "a".repeat(43))).rejects.toThrow(/host key changed/i);
+    expect(await login(first.fingerprint)).toEqual({ status: "connected" });
+    const stored = await readFile(
+      path.join(daemon.paseoHome, "plugin-data", "ssh-servers", "servers.json"),
+      "utf8",
+    );
+    expect(JSON.parse(stored)).toEqual([{ ...p, fingerprint: first.fingerprint }]);
+    const available = { servers: [{ name: p.name, ready: true }] };
+    expect(await discover()).toEqual(available);
+    const run = () => catalog.executeTool("ssh_execute", { server: p.name, command: "hostname" });
+    const events: { pending: { id: string }[] }[] = [];
+    const subscription = client.observePluginRpc("ssh-servers", "ssh.watch", {
+      agentId,
+      approvalsOnly: true,
+    });
+    subscription.subscribe({
+      snapshot: () => undefined,
+      update: (event) => {
+        if (event.type === "plugin.rpc.event")
+          events.push(event.payload.event as (typeof events)[number]);
+      },
+    });
+    await subscription.ready;
+    const other = await open();
+    const visibility = (id: string, enabled: boolean) =>
+      rpc("ssh.manage", { action: "visibility", name: p.name, agentId: id, enabled });
+    await visibility(other.id, false);
+    expect((await other.catalog.executeTool("ssh_list_servers", {})).structuredContent).toEqual({
+      servers: [],
+    });
+    expect(
+      (await other.catalog.executeTool("ssh_execute", { server: p.name, command: "hostname" }))
+        .isError,
+    ).toBe(true);
+    expect(await discover()).toEqual(available);
+    for (const allow of [false, true, true]) {
+      const before = commands.length;
+      const call = run();
+      await expect.poll(() => events.at(-1)?.pending.length).toBe(1);
+      expect(commands).toHaveLength(before);
+      const id = events.at(-1)!.pending[0].id;
+      await rpc("ssh.manage", { action: "decide", id, allow });
+      const result = await call;
+      if (allow)
+        expect(JSON.parse(result.content[0].text!)).toMatchObject({
+          exitCode: 0,
+          output: "test host",
+        });
+      else expect(result.isError).toBe(true);
+      await expect.poll(() => events.at(-1)?.pending.length).toBe(0);
+    }
+    const canceled = run();
+    await expect.poll(() => events.at(-1)?.pending.length).toBe(1);
+    const stale = events.at(-1)!.pending[0].id;
+    await visibility(agentId, false);
+    expect((await canceled).isError).toBe(true);
+    await expect(rpc("ssh.manage", { action: "decide", id: stale, allow: true })).rejects.toThrow(
+      /already settled/,
+    );
+    await subscription.release();
+    expect(commands).toEqual(["hostname", "hostname"]);
+    await visibility(agentId, true);
+    await rpc("ssh.manage", { action: "lock", name: p.name });
+    expect(await discover()).toEqual({ servers: [{ name: p.name, ready: false }] });
+    expect((await run()).isError).toBe(true);
+    await rpc("ssh.manage", { action: "remove", name: p.name });
+    expect(await discover()).toEqual({ servers: [] });
+  } finally {
+    finish();
+    await client.close();
+    await daemon.close();
+    ssh.close();
+  }
+}, 60_000);
+
 test("built-in plugins attach and execute tools while configured plugins are disabled", async () => {
   const root = await mkdtemp(path.join(tmpdir(), "paseo-builtin-tools-"));
   const directory = path.join(root, "builtin-tools");

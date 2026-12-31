@@ -316,6 +316,7 @@ interface PiRpcAgentSessionOptions {
 }
 
 interface PiMcpServerConfig {
+  exposure?: "direct";
   command?: string;
   args?: string[];
   env?: Record<string, string>;
@@ -542,6 +543,7 @@ function toPiBuiltinMcpServers(
       );
     }
     piServers[name] = toPiMcpConfig(config);
+    if (config.alwaysLoad) piServers[name].exposure = "direct";
   }
   return piServers;
 }

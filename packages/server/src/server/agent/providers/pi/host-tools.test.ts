@@ -82,7 +82,7 @@ function createCatalog(
 }
 
 describe("serializePiPaseoTools", () => {
-  test("marks speak as direct and all other Paseo tools as deferred with object parameters", () => {
+  test("marks speak as direct and defers ordinary tools with object parameters", () => {
     const catalog = createCatalog([
       createTool({
         name: "list_agents",
@@ -453,11 +453,14 @@ describe("renderPiPaseoToolsExtensionBridge", () => {
     expect(sections.paseo_tools).toBeUndefined();
   });
 
-  test("registers speak as direct and re-activates it on session_start even when previously deactivated", async () => {
+  test("restores direct SSH, team and speak tools on session_start even with tool_search", async () => {
     const bridge = await startPiPaseoToolBridge({
       catalog: createCatalog([
         createTool({ name: "list_agents" }),
         createTool({ name: "speak", group: "voice" }),
+        createTool({ name: "ssh_list_servers", group: "plugin" }),
+        createTool({ name: "ssh_execute", group: "plugin" }),
+        createTool({ name: "team_brief", group: "plugin" }),
       ]),
       logger: createTestLogger(),
     });
@@ -480,6 +483,9 @@ describe("renderPiPaseoToolsExtensionBridge", () => {
     expect(piRestoredWithoutSpeak.getActiveTools()).not.toContain("speak");
     await piRestoredWithoutSpeak.emit("session_start");
     expect(piRestoredWithoutSpeak.getActiveTools()).toContain("speak");
+    expect(piRestoredWithoutSpeak.getActiveTools()).toEqual(
+      expect.arrayContaining(["ssh_list_servers", "ssh_execute", "team_brief"]),
+    );
     expect(piRestoredWithoutSpeak.getActiveTools()).toContain("tool_search");
     expect(piRestoredWithoutSpeak.getActiveTools()).not.toContain("list_agents");
     expect(piRestoredWithoutSpeak.setActiveCalls).toHaveLength(1);

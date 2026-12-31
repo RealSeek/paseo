@@ -135,6 +135,8 @@ import { PluginMarkdownSurface } from "@/plugins/markdown-surface";
 import { PluginTimelineItemView, useInstalledTimelineTransform } from "@/plugins/timeline";
 import { PluginChatFooterItems, useInsidePluginChatFooter } from "@/plugins/chat-footer-items";
 import { useInstalledPlugins } from "@/plugins/registry";
+import { TurnDocuments } from "@/workspace-library/turn-documents";
+import { useHostFeature } from "@/runtime/host-features";
 
 function renderLiveAuxiliaryNode(input: {
   pendingPermissions: ReactNode;
@@ -1296,19 +1298,45 @@ const AgentStreamViewComponent = forwardRef<AgentStreamViewHandle, AgentStreamVi
         }),
     );
     const insideChatFooter = useInsidePluginChatFooter();
+    const showDocuments = useHostFeature(resolvedServerId, "workspaceLibrary");
     const hasChatFooterItems = useInstalledPlugins().some(
       (plugin) => plugin.serverId === resolvedServerId && plugin.chatFooterItems.length > 0,
     );
     const pluginFooters = useMemo(
       () =>
-        !readOnly && !insideChatFooter && hasChatFooterItems ? (
-          <PluginChatFooterItems
-            agentId={agentId}
-            workspaceId={workspaceId}
-            serverId={resolvedServerId}
-          />
+        !readOnly && !insideChatFooter && (hasChatFooterItems || showDocuments) ? (
+          <>
+            {showDocuments && workspaceId && (
+              <TurnDocuments
+                key={agentId}
+                workspaceId={workspaceId}
+                serverId={resolvedServerId}
+                active={isTurnActive}
+                startedAt={effectiveTurnPresentation.startedAt}
+                open={handleToolCallOpenFile}
+              />
+            )}
+            {hasChatFooterItems && (
+              <PluginChatFooterItems
+                agentId={agentId}
+                workspaceId={workspaceId}
+                serverId={resolvedServerId}
+              />
+            )}
+          </>
         ) : null,
-      [readOnly, insideChatFooter, hasChatFooterItems, agentId, workspaceId, resolvedServerId],
+      [
+        readOnly,
+        insideChatFooter,
+        hasChatFooterItems,
+        agentId,
+        workspaceId,
+        resolvedServerId,
+        showDocuments,
+        isTurnActive,
+        effectiveTurnPresentation.startedAt,
+        handleToolCallOpenFile,
+      ],
     );
     const renderLiveAuxiliary = useCallback<StreamSegmentRenderers["renderLiveAuxiliary"]>(
       () =>

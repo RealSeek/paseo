@@ -38,6 +38,7 @@ const SECRET_TOP_LEVEL_DIRECTORIES = new Set(["terminal-worker"]);
  * `hosts-` covers `connected-hosts`'s `.hosts-<id>.tmp` writer.
  */
 const SECRET_TOP_LEVEL_PREFIXES = [
+  "managed-mcp.json",
   "local-credential",
   "daemon-keypair.json",
   "client-keypair.json",

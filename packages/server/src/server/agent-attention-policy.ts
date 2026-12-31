@@ -3,6 +3,7 @@ import type { AgentAttentionReason } from "@getpaseo/protocol/agent-attention-no
 export const PRESENCE_THRESHOLD_MS = 180_000;
 
 export interface ClientPresenceState {
+  alertIdleMinutes?: number;
   appVisible: boolean;
   lastActivityAtMs: number | null;
   focusedAgentId: string | null;
@@ -53,8 +54,12 @@ export function computeNotificationPlan({
   for (const [clientIndex, state] of allStates.entries()) {
     const clampedActivityAtMs =
       state.lastActivityAtMs === null ? null : Math.min(state.lastActivityAtMs, nowMs);
+    const threshold =
+      state.alertIdleMinutes === undefined
+        ? PRESENCE_THRESHOLD_MS
+        : state.alertIdleMinutes * 60_000;
     const isPresent =
-      clampedActivityAtMs !== null && nowMs - clampedActivityAtMs <= PRESENCE_THRESHOLD_MS;
+      clampedActivityAtMs !== null && (threshold === 0 || nowMs - clampedActivityAtMs <= threshold);
 
     if (!isPresent) {
       continue;

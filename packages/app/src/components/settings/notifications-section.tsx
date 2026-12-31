@@ -16,6 +16,7 @@ import {
 import { Alert } from "@/components/ui/alert";
 import { Switch } from "@/components/ui/switch";
 import { DesktopNotificationsSection } from "@/desktop/components/desktop-notifications-section";
+import { AlertSettings } from "@/alerts/settings";
 import { useAppSettings } from "@/hooks/use-settings";
 import { useConfiguredPluginsAcrossHosts } from "@/plugins/plugin-list";
 import { useInstalledPlugins } from "@/plugins/registry";
@@ -329,6 +330,7 @@ export function NotificationsSection() {
         </View>
       </SettingsSection>
 
+      <AlertSettings />
       <DesktopNotificationsSection />
     </View>
   );

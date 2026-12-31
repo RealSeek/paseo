@@ -3679,6 +3679,9 @@ export class VoiceAssistantWebSocketServer {
         // COMPAT(terminalCreateWithId): added in v0.23.0, remove gate after 2027-06-26.
         terminalCreateWithId: true,
         hubAgentRpc: true,
+        workspaceLibrary: true,
+        managedMcp: true,
+        enhancedAlerts: true,
         // COMPAT(toolPolicyEvaluation): added in v0.21.0; remove gate after 2027-06-08.
         toolPolicyEvaluation: true,
         backgroundWorkspaces: true,
@@ -5601,7 +5604,8 @@ export class VoiceAssistantWebSocketServer {
 
     return {
       appVisible: activity.appVisible,
-      focusedAgentId: activity.focusedAgentId,
+      focusedAgentId: activity.notifyFocusedAgent ? null : activity.focusedAgentId,
+      alertIdleMinutes: activity.alertIdleMinutes,
       focusedTerminalId: activity.focusedTerminalId,
       lastActivityAtMs: activity.lastActivityAt.getTime(),
     };
@@ -5669,18 +5673,22 @@ export class VoiceAssistantWebSocketServer {
       params.reason === "finished" && params.finishedTurnId !== undefined
         ? await this.agentManager.getLastAssistantMessage(params.agentId, params.finishedTurnId)
         : null;
+    const permissionRequest = findLatestPermissionRequest(agent.pendingPermissions);
     const notification = buildAgentAttentionNotificationPayload({
       reason: params.reason,
       serverId: this.serverId,
       workspaceId: agent.workspaceId,
       agentId: params.agentId,
       assistantMessage,
-      permissionRequest: findLatestPermissionRequest(agent.pendingPermissions),
+      permissionRequest,
     });
     const timestamp = new Date().toISOString();
     const event = {
       type: "agent_attention_required" as const,
       payload: {
+        ...(permissionRequest?.kind === "question" || permissionRequest?.kind === "plan"
+          ? { permissionKind: permissionRequest.kind }
+          : {}),
         agentId: params.agentId,
         reason: params.reason,
         timestamp,

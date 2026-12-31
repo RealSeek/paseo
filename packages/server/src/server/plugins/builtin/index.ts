@@ -27,6 +27,8 @@ export const builtinPlugins = [
   "omp-usage-source",
   "opencode-go-usage-source",
   "openrouter-host-usage-source",
+  "paseo-team",
+  "ssh-servers",
   "tailscale-funnel",
   "worktree-include",
   "zai-usage-source",

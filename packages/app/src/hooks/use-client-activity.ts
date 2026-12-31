@@ -11,6 +11,7 @@ import {
   HEARTBEAT_INTERVAL_MS,
 } from "./client-activity-tracker";
 import { subscribeNativeUserActivity } from "./native-user-activity";
+import { alertPresence } from "@/alerts/preferences";
 
 interface ClientActivityOptions {
   client: DaemonClient;
@@ -45,7 +46,9 @@ export function useClientActivity({
           return clientRef.current.isConnected;
         },
         sendHeartbeat(payload) {
-          clientRef.current.sendHeartbeat(payload);
+          const current = clientRef.current;
+          const enhanced = current.getLastServerInfoMessage?.()?.features?.enhancedAlerts;
+          current.sendHeartbeat(enhanced ? { ...payload, ...alertPresence() } : payload);
         },
       },
       deviceType: isWeb ? "web" : "mobile",

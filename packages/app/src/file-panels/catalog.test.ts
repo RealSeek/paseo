@@ -25,6 +25,20 @@ function panelId(file: FilePanelFile, candidates: readonly FilePanelCandidate[] 
 }
 
 describe("built-in file panels", () => {
+  it("previews documents and media without any plugins and keeps editable data sources", () => {
+    for (const path of [
+      "report.PDF",
+      "annual.docx",
+      "deck.pptx",
+      "book.xlsx",
+      "photo.heic",
+      "result.parquet",
+    ]) {
+      expect(candidateIds({ path, kind: "binary" })).toEqual(["builtin:document"]);
+    }
+    expect(candidateIds(textFile("results.csv"))).toEqual(["builtin:document", "builtin:source"]);
+    expect(panelId({ path: "sample.webm", kind: "binary" })).toBe("builtin:media");
+  });
   it("opens each rendered extension with its panel alone, never with Source beside it", () => {
     expect(candidateIds(textFile("README.md"))).toEqual(["builtin:markdown"]);
     expect(candidateIds(textFile("plan.html"))).toEqual(["builtin:html"]);

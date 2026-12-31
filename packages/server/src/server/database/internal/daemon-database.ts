@@ -212,7 +212,7 @@ function loadSqlite(): typeof import("node:sqlite") {
   // Node before 20.16 has no getBuiltinModule; the engines field does not stop a global install.
   const sqlite =
     typeof process.getBuiltinModule === "function"
-      ? process.getBuiltinModule("node:sqlite")
+      ? process.getBuiltinModule<"node:sqlite">("node:sqlite")
       : undefined;
   if (!sqlite) {
     throw new Error(`node:sqlite is unavailable in Node ${process.versions.node}; use >= 22.16`);

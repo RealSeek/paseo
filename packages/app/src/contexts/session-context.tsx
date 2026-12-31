@@ -20,6 +20,7 @@ import {
   deliverPluginOsNotification,
   deliverTerminalAttentionOsNotification,
   getCurrentNotificationPreferences,
+  getLatestPermissionRequest,
 } from "./session-notifications";
 
 import type { DaemonClient } from "@getpaseo/client/internal/daemon-client";
@@ -31,6 +32,8 @@ import type { AudioPlaybackSource } from "@/audio";
 import { toDaemonServerInfo, useSessionStore } from "@/stores/session-store";
 import { afterPaintScheduler } from "@/utils/after-paint-scheduler";
 import { sendOsNotification } from "@/utils/os-notifications";
+import { deliverAttention, includeFocusedChat } from "@/alerts/delivery";
+import { eventKind } from "@/alerts/model";
 import { getIsAppVisible } from "@/utils/app-visibility";
 import { derivePendingPermissionKey } from "@/utils/agent-snapshots";
 import { useToast } from "@/contexts/toast-context";
@@ -190,15 +193,31 @@ function SessionProviderInternal({ children, serverId, client }: SessionProvider
       reason: "finished" | "error" | "permission";
       timestamp: string;
       notification?: AgentAttentionNotificationPayload;
+      permissionKind?: "question" | "plan";
     }) => {
+      const session = useSessionStore.getState().sessions[serverId];
+      const agent = session?.agents.get(params.agentId);
+      const preferences = getCurrentNotificationPreferences(queryClient);
       deliverAgentAttentionOsNotification({
         serverId,
         params,
         appState: appStateRef.current,
-        session: useSessionStore.getState().sessions[serverId],
+        session,
+        notifyFocused: includeFocusedChat(),
         attentionNotified: attentionNotifiedRef.current,
-        preferences: getCurrentNotificationPreferences(queryClient),
-        sendNotification: sendOsNotification,
+        preferences,
+        sendNotification: (payload) =>
+          deliverAttention(payload, {
+            kind: eventKind(
+              params.reason,
+              params.permissionKind ?? getLatestPermissionRequest(session, params.agentId)?.kind,
+            ),
+            provider: agent?.provider,
+            agentTitle: agent?.title ?? undefined,
+            cwd: agent?.cwd,
+            subagent: !!agent?.parentAgentId,
+            hidden: preferences.hidePreviews,
+          }),
       });
     },
     [queryClient, serverId],
@@ -534,11 +553,17 @@ function SessionProviderInternal({ children, serverId, client }: SessionProvider
       if (message.type !== "terminal_attention_required") {
         return;
       }
+      const preferences = getCurrentNotificationPreferences(queryClient);
       deliverTerminalAttentionOsNotification({
         serverId,
         payload: message.payload,
-        preferences: getCurrentNotificationPreferences(queryClient),
-        sendNotification: sendOsNotification,
+        preferences,
+        sendNotification: (payload) =>
+          deliverAttention(payload, {
+            kind: message.payload.reason === "finished" ? "terminalFinished" : "terminalInput",
+            cwd: message.payload.cwd,
+            hidden: preferences.hidePreviews,
+          }),
       });
     });
 

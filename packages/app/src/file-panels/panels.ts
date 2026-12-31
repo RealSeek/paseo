@@ -1,6 +1,7 @@
 import { useMemo } from "react";
 import type { PluginFilePanelProps } from "@getpaseo/plugin/client";
 import { useInstalledPlugins } from "@/plugins/registry";
+import { useHostFeature } from "@/runtime/host-features";
 import { hostFilePanels, type FilePanel } from "./catalog";
 export type { FilePanel, PluginFilePanel } from "./catalog";
 
@@ -9,9 +10,13 @@ export type BuiltinFilePanelProps = Omit<PluginFilePanelProps, "openScreen">;
 
 export function useFilePanels(serverId: string): readonly FilePanel[] {
   const plugins = useInstalledPlugins();
+  const documents = useHostFeature(serverId, "workspaceLibrary");
   return useMemo(
-    () => hostFilePanels(plugins.filter((plugin) => plugin.serverId === serverId)),
-    [plugins, serverId],
+    () =>
+      hostFilePanels(plugins.filter((plugin) => plugin.serverId === serverId)).filter(
+        (panel) => documents || panel.id !== "builtin:document",
+      ),
+    [plugins, serverId, documents],
   );
 }
 

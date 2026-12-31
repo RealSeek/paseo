@@ -174,6 +174,7 @@ import {
 } from "@/utils/desktop-window";
 import { buildNewWorkspaceRoute } from "@/utils/host-routes";
 import { NotificationOpenRouter } from "@/notification-open/react";
+import { AlertViewport } from "@/alerts/delivery";
 import { StartupSplashContinuityProvider } from "@/screens/startup-redirect-surface";
 import { ensureOsNotificationPermission } from "@/utils/os-notifications";
 
@@ -910,6 +911,7 @@ function RootOverlayProviders({ children }: { children: ReactNode }) {
             {children}
             <WorkspaceTabCloseErrorToasts />
             <DictationToasts />
+            <AlertViewport />
           </BottomSheetModalProvider>
           <PortalHost name="root" />
         </DragProvider>

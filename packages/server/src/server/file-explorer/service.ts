@@ -110,6 +110,16 @@ const BINARY_MIME_TYPES: Record<string, string> = {
   ".gz": "application/gzip",
   ".mp3": "audio/mpeg",
   ".mp4": "video/mp4",
+  ".mov": "video/quicktime",
+  ".m4v": "video/mp4",
+  ".webm": "video/webm",
+  ".ogv": "video/ogg",
+  ".m4a": "audio/mp4",
+  ".aac": "audio/aac",
+  ".wav": "audio/wav",
+  ".flac": "audio/flac",
+  ".ogg": "audio/ogg",
+  ".opus": "audio/ogg",
   ".woff2": "font/woff2",
 };
 
@@ -137,6 +147,8 @@ function matchesExpectedRevision(
 }
 
 const IMAGE_MIME_TYPES: Record<string, string> = {
+  ".bmp": "image/bmp",
+  ".avif": "image/avif",
   ".png": "image/png",
   ".jpg": "image/jpeg",
   ".jpeg": "image/jpeg",

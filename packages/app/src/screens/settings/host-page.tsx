@@ -48,6 +48,8 @@ import {
   type HostRuntimeSnapshot,
 } from "@/runtime/host-runtime";
 import { ProviderList, type AddProvider } from "@/provider-settings";
+import { useInstalledPlugin } from "@/plugins/registry";
+import { PluginSettingsContent } from "@/plugins/settings";
 import { HostUsageSection } from "@/usage";
 import { MetadataGenerationPage } from "@/screens/settings/metadata-generation-page";
 import { useSessionStore } from "@/stores/session-store";
@@ -62,6 +64,7 @@ import { ICON_SIZE } from "@/styles/theme";
 import type { Theme } from "@/styles/theme";
 import { useProviderIcon } from "@/components/provider-icons";
 import { HostAgentToolsRow } from "./agent-tools-row";
+import { ManagedMcpSettings } from "@/mcp-server/managed";
 import { HostDefaultSystemPromptRow } from "./default-system-prompt-row";
 import { RestartRecoveryRow } from "./restart-recovery-card";
 import { IdleRuntimeCleanupRow } from "./idle-runtime-cleanup-card";
@@ -356,6 +359,24 @@ export function HostDevicesPage({ serverId }: { serverId: string }) {
   return <ConnectedDevicesView serverId={serverId} renderConnectionAlert={renderConnectionAlert} />;
 }
 
+// Built-ins do not appear in the installed plugins list. Show their controls
+// here only when the connected host actually supplies the settings screen.
+function BuiltinToolSettings({ serverId, pluginId }: { serverId: string; pluginId: string }) {
+  const plugin = useInstalledPlugin(serverId, pluginId);
+  const [selected, select] = useState<string>();
+  const screen =
+    plugin?.settingsScreens.find((item) => item.id === selected) ?? plugin?.settingsScreens[0];
+  if (!screen) return null;
+  return (
+    <PluginSettingsContent
+      serverId={serverId}
+      pluginId={pluginId}
+      screenId={screen.id}
+      onSelectScreen={select}
+    />
+  );
+}
+
 export function HostToolsPage({ serverId }: { serverId: string }) {
   const { t } = useTranslation();
   const host = useHostProfile(serverId);
@@ -387,6 +408,9 @@ export function HostToolsPage({ serverId }: { serverId: string }) {
               <HostAgentToolsRow serverId={serverId} />
             </SettingsCard>
           </SettingsSection>
+          <ManagedMcpSettings key={serverId} serverId={serverId} />
+          <BuiltinToolSettings key={`team-${serverId}`} serverId={serverId} pluginId="paseo-team" />
+          <BuiltinToolSettings key={`ssh-${serverId}`} serverId={serverId} pluginId="ssh-servers" />
         </>
       ) : (
         <View style={[settingsStyles.card, styles.emptyCard]}>

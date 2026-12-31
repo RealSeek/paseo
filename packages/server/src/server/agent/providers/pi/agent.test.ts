@@ -4533,7 +4533,13 @@ describe("PiRpcAgentClient", () => {
             url: "http://127.0.0.1:6767/_internal/mcp/agents?callerAgentId=agent-1",
             headers: { Authorization: "Bearer token" },
           },
-          local: { type: "stdio", command: "node", args: ["server.js"], env: { KEY: "`${x}`" } },
+          local: {
+            type: "stdio",
+            alwaysLoad: true,
+            command: "node",
+            args: ["server.js"],
+            env: { KEY: "`${x}`" },
+          },
         },
       }),
     );
@@ -4548,7 +4554,7 @@ describe("PiRpcAgentClient", () => {
         url: "http://127.0.0.1:6767/_internal/mcp/agents?callerAgentId=agent-1",
         headers: { Authorization: "Bearer token" },
       },
-      local: { command: "node", args: ["server.js"], env: { KEY: "`${x}`" } },
+      local: { exposure: "direct", command: "node", args: ["server.js"], env: { KEY: "`${x}`" } },
     });
 
     await session.close();

@@ -57,9 +57,19 @@ export interface DesktopDialogBridge {
 }
 
 export interface DesktopNotificationBridge {
+  float?: (payload: {
+    title: string;
+    body?: string;
+    data?: Record<string, unknown>;
+    corner: "top" | "bottom";
+    seconds: number;
+    limit: number;
+  }) => Promise<boolean>;
   isSupported?: () => Promise<boolean>;
   sendNotification?: (
-    payload: string | { title: string; body?: string; data?: Record<string, unknown> },
+    payload:
+      | string
+      | { title: string; body?: string; data?: Record<string, unknown>; silent?: boolean },
   ) => Promise<boolean>;
 }
 

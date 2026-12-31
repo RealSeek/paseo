@@ -132,6 +132,20 @@ function createRuntimeBoundaryPlugin(target: PluginBuildTarget, pluginDirectory:
   return {
     name: `paseo-plugin-${target}-runtime-boundary`,
     setup(buildContext) {
+      // ssh2 probes optional native accelerators built for the build machine's
+      // Node ABI. Use its portable implementation in the Electron bundle.
+      if (target === "server" && path.basename(pluginDirectory) === "ssh-servers") {
+        buildContext.onResolve(
+          { filter: /^(cpu-features|\.\/crypto\/build\/Release\/sshcrypto\.node)$/ },
+          (args) => ({
+            path: args.path,
+            namespace: "ssh-optional",
+          }),
+        );
+        buildContext.onLoad({ filter: /.*/, namespace: "ssh-optional" }, () => ({
+          contents: 'throw new Error("Optional SSH native bindings are unavailable");',
+        }));
+      }
       const checked = new Set<string>();
       const imports = createPluginImportReader(pluginDirectory);
       function resolvedBoundaryError(

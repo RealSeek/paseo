@@ -77,6 +77,8 @@ import { isDeepStrictEqual } from "node:util";
 import { z } from "zod";
 import { renderPromptAttachmentAsText } from "../prompt-attachments.js";
 import { composeAgentSystemPrompt, composeSystemPromptParts } from "../system-prompt.js";
+import { hasInternalPaseoMcpServer, PASEO_MCP_SERVER_NAME } from "../runtime-mcp-config.js";
+import { serializePaseoToolInputParameters } from "../tools/paseo-tool-serialization.js";
 import { CodexInstructionSnapshot } from "./codex/instruction-snapshot.js";
 import { codexInstanceHome, resolveCodexHomeDir } from "./codex/home.js";
 import { codexModelProvider, normalizeOpenAICompatibleBaseUrl } from "./codex/model-provider.js";
@@ -238,6 +240,7 @@ const CODEX_TOOL_THREAD_ITEM_TYPES = new Set([
   "commandExecution",
   "fileChange",
   "mcpToolCall",
+  "dynamicToolCall",
   "webSearch",
   "collabAgentToolCall",
   "subAgentActivity",
@@ -368,6 +371,7 @@ interface CodexAppServerProcessPort {
 }
 
 interface CodexAppServerAgentDeps {
+  nativePluginTools?: AgentLaunchContext["nativePluginTools"];
   appServerProcess?: CodexAppServerProcessPort;
   environment?: Record<string, string>;
   runtimeSettings?: ProviderRuntimeSettings;
@@ -1061,6 +1065,7 @@ function expandCodexCustomPrompt(template: string, args: string | undefined): st
 }
 
 interface CodexMcpServerConfig {
+  disabled_tools?: string[];
   url?: string;
   http_headers?: Record<string, string>;
   command?: string;
@@ -4107,6 +4112,8 @@ export class CodexAppServerAgentSession implements AgentSession {
   private readonly config: AgentSessionConfig;
   private readonly instructionSnapshot: CodexInstructionSnapshot;
   private supportsInstructionSnapshots = false;
+  private nativeTools: NonNullable<AgentLaunchContext["nativePluginTools"]> = [];
+  private toolCalls = new AbortController();
   private readonly asyncQuestions: CodexAsyncQuestions;
   private readonly codexHome: string;
   private currentMode: string;
@@ -4406,6 +4413,7 @@ export class CodexAppServerAgentSession implements AgentSession {
 
     try {
       const userAgent = toObjectRecord(initialized)?.userAgent;
+      this.nativeTools = this.resolveNativeTools(userAgent);
       this.threadRollbackAvailable = codexServerHasThreadRollback(userAgent);
       this.supportsUnadvertisedFlex =
         typeof userAgent === "string" &&
@@ -4813,6 +4821,7 @@ export class CodexAppServerAgentSession implements AgentSession {
 
   private registerRequestHandlers(): void {
     if (!this.client) return;
+    this.client.setRequestHandler("item/tool/call", (params) => this.callNativeTool(params));
 
     this.client.setRequestHandler("item/commandExecution/requestApproval", (params) =>
       this.handleCommandApprovalRequest(params),
@@ -4830,6 +4839,45 @@ export class CodexAppServerAgentSession implements AgentSession {
     this.client.setRequestHandler("tool/requestUserInput", (params) =>
       this.handleToolApprovalRequest(params),
     );
+  }
+
+  private resolveNativeTools(userAgent: unknown) {
+    // Only thread/start accepts dynamic tools. Existing threads without these
+    // definitions must continue to discover the tools via the built-in MCP server.
+    if (typeof userAgent !== "string" || !codexVersionAtLeast(userAgent, [0, 178, 0])) return [];
+    const available = this.deps.nativePluginTools ?? [];
+    if (!this.resumeHandle) return available;
+    const saved = this.resumeHandle.metadata?.nativePluginTools;
+    return Array.isArray(saved) ? available.filter((tool) => saved.includes(tool.name)) : [];
+  }
+
+  private async callNativeTool(raw: unknown) {
+    const input = toObjectRecord(raw);
+    const tool = this.nativeTools.find((entry) => entry.name === input?.tool);
+    if (
+      !input ||
+      !tool ||
+      input.namespace != null ||
+      this.closed ||
+      !this.activeForegroundTurnId ||
+      input.threadId !== this.currentThreadId ||
+      !input.turnId ||
+      input.turnId !== (this.currentTurnId ?? this.acceptedTurnId)
+    ) {
+      return { success: false, errorMessage: "Paseo tool unavailable for this turn." };
+    }
+    try {
+      const result = await tool.handler(input.arguments, { signal: this.toolCalls.signal });
+      return {
+        success: result.isError !== true,
+        contentItems: result.content.map((item) => ({ type: "inputText", text: item.text ?? "" })),
+      };
+    } catch (error) {
+      return {
+        success: false,
+        errorMessage: error instanceof Error ? error.message : String(error),
+      };
+    }
   }
 
   private async readArchivedHistory(): Promise<CodexThreadHistory> {
@@ -5370,6 +5418,7 @@ export class CodexAppServerAgentSession implements AgentSession {
       const previousAutonomousTurnId =
         this.activeForegroundTurnId === null ? this.currentTurnId : null;
       this.activeForegroundTurnId = turnId;
+      this.toolCalls = new AbortController();
       this.pendingSubmissions = options?.clientMessageId
         ? [{ clientMessageId: options.clientMessageId, text: null }]
         : [];
@@ -6093,6 +6142,9 @@ export class CodexAppServerAgentSession implements AgentSession {
         systemPrompt: this.config.systemPrompt,
         mcpServers: this.config.mcpServers,
         asyncQuestions: this.asyncQuestions.serialize(),
+        ...(this.nativeTools.length
+          ? { nativePluginTools: this.nativeTools.map((tool) => tool.name) }
+          : {}),
         ...(this.instructionSnapshot.describe(threadId)
           ? { paseoInstructionReceipt: this.instructionSnapshot.describe(threadId) }
           : {}),
@@ -6174,6 +6226,7 @@ export class CodexAppServerAgentSession implements AgentSession {
   }
 
   async interrupt(): Promise<void> {
+    this.toolCalls.abort();
     this.activeInterrupt ??= this.interruptForegroundTurn().finally(() => {
       this.activeInterrupt = null;
     });
@@ -6181,6 +6234,7 @@ export class CodexAppServerAgentSession implements AgentSession {
   }
 
   async forceInterrupt(): Promise<void> {
+    this.toolCalls.abort();
     this.activeForceInterrupt ??= this.forceInterruptForegroundTurn().finally(() => {
       this.activeForceInterrupt = null;
     });
@@ -6589,6 +6643,7 @@ export class CodexAppServerAgentSession implements AgentSession {
   }
 
   private clearPendingPermissions(options?: { preservePlanApprovals?: boolean }): void {
+    this.toolCalls.abort();
     for (const [requestId, pending] of this.pendingPermissionHandlers) {
       if (options?.preservePlanApprovals && pending.kind === "plan") {
         continue;
@@ -6882,6 +6937,17 @@ export class CodexAppServerAgentSession implements AgentSession {
     const developerInstructions = this.threadDeveloperInstructions();
     const params: Record<string, unknown> = {
       model,
+      ...(this.nativeTools.length
+        ? {
+            dynamicTools: this.nativeTools.map((tool) => ({
+              type: "function",
+              name: tool.name,
+              description: tool.description,
+              inputSchema: serializePaseoToolInputParameters(tool),
+              deferLoading: false,
+            })),
+          }
+        : {}),
       cwd: this.config.cwd ?? null,
       ...(approvalPolicy && this.providerOptions.approval_policy === undefined
         ? { approvalPolicy }
@@ -6906,6 +6972,17 @@ export class CodexAppServerAgentSession implements AgentSession {
     }
     const mcpEntries = Object.entries(this.config.mcpServers ?? {});
     if (mcpEntries.length > 0) {
+      const serverOptions = (name: string, config: McpServerConfig) => {
+        const options = toCodexMcpConfig(config);
+        if (
+          name === PASEO_MCP_SERVER_NAME &&
+          this.nativeTools.length &&
+          hasInternalPaseoMcpServer(this.config)
+        ) {
+          options.disabled_tools = this.nativeTools.map((tool) => tool.name);
+        }
+        return options;
+      };
       // Emit per-server dotted overrides (`mcp_servers.<name>`) instead of a
       // whole-table `mcp_servers` object so alias-level `-c mcp_servers.*` CLI
       // overrides survive in Codex's `build_cli_overrides_layer`. Fall back to
@@ -6915,12 +6992,12 @@ export class CodexAppServerAgentSession implements AgentSession {
       if (hasDottedServerName) {
         const mcpServers: Record<string, CodexMcpServerConfig> = {};
         for (const [name, serverConfig] of mcpEntries) {
-          mcpServers[name] = toCodexMcpConfig(serverConfig);
+          mcpServers[name] = serverOptions(name, serverConfig);
         }
         innerConfig.mcp_servers = mcpServers;
       } else {
         for (const [name, serverConfig] of mcpEntries) {
-          innerConfig[`mcp_servers.${name}`] = toCodexMcpConfig(serverConfig);
+          innerConfig[`mcp_servers.${name}`] = serverOptions(name, serverConfig);
         }
       }
     }
@@ -7922,6 +7999,7 @@ export class CodexAppServerAgentSession implements AgentSession {
   }
 
   private clearForegroundTurnFields(): void {
+    this.toolCalls.abort();
     this.activeForegroundTurnId = null;
     this.pendingSubmissions = [];
     this.acceptedTurnId = null;
@@ -9112,6 +9190,7 @@ function isCodexCreateConfigUnattended(input: AgentCreateConfigUnattendedInput):
 
 export class CodexAppServerAgentClient implements AgentClient {
   readonly provider = CODEX_PROVIDER;
+  readonly nativePluginTools = ["ssh_list_servers", "ssh_execute", "team_brief"] as const;
   readonly capabilities = CODEX_APP_SERVER_CAPABILITIES;
   readonly isCreateConfigUnattended = isCodexCreateConfigUnattended;
   readonly installation: AgentClientInstallation = {
@@ -9210,11 +9289,14 @@ export class CodexAppServerAgentClient implements AgentClient {
     );
   }
 
-  private sessionDeps(launchEnv: Record<string, string> | undefined): CodexAppServerAgentDeps {
+  private sessionDeps(launchContext: AgentLaunchContext | undefined): CodexAppServerAgentDeps {
     return {
       ...this.deps,
+      nativePluginTools: launchContext?.nativePluginTools,
       runtimeSettings: this.runtimeSettings,
-      codexHome: resolveCodexHomeDir(buildCodexAppServerEnv(this.runtimeSettings, launchEnv)),
+      codexHome: resolveCodexHomeDir(
+        buildCodexAppServerEnv(this.runtimeSettings, launchContext?.env),
+      ),
       customCodexConfig: this.customProviderConfig(),
     };
   }
@@ -9371,7 +9453,7 @@ export class CodexAppServerAgentClient implements AgentClient {
       this.logger,
       async () => spawn(),
       {
-        ...this.sessionDeps(launchContext?.env),
+        ...this.sessionDeps(launchContext),
         environment,
       },
       ephemeral,
@@ -9429,7 +9511,7 @@ export class CodexAppServerAgentClient implements AgentClient {
       this.logger,
       async () => spawn(),
       {
-        ...this.sessionDeps(launchContext?.env),
+        ...this.sessionDeps(launchContext),
         environment,
       },
       false,

@@ -1,5 +1,6 @@
 import type { PluginFilePanelContribution, InstalledPlugin } from "@/plugins/types";
 import type { FilePanelCandidate } from "./resolve";
+import { documentExtensions, mediaExtensions } from "@getpaseo/protocol/workspace-library";
 
 const renderingPanels = [
   {
@@ -17,9 +18,16 @@ const renderingPanels = [
   {
     id: "builtin:image",
     builtin: true,
-    files: { extensions: ["png", "jpg", "jpeg", "gif", "webp", "svg"] },
+    files: { extensions: ["png", "jpg", "jpeg", "gif", "webp", "svg", "bmp", "avif"] },
     fileKind: "image",
   },
+  {
+    id: "builtin:document",
+    builtin: true,
+    files: { extensions: documentExtensions },
+    keepSource: true,
+  },
+  { id: "builtin:media", builtin: true, files: { extensions: mediaExtensions } },
 ] as const satisfies readonly FilePanelCandidate[];
 
 /**

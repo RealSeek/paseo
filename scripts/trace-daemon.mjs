@@ -203,6 +203,8 @@ async function main() {
     "packages/cli/dist/index.js",
     "packages/server/dist/scripts/supervisor-entrypoint.js",
     "packages/server/dist/server/terminal/terminal-worker-process.js",
+    "packages/server/dist/server/server/session/files/document-worker.js",
+    "packages/server/dist/server/server/agent/managed-mcp-relay.js",
     "packages/server/dist/server/server/speech/providers/local/worker-process.js",
     ...(traceDesktop
       ? [

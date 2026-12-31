@@ -98,7 +98,10 @@ export class FilePanelChoiceModel<Candidate extends FilePanelCandidate> {
     }
     if (this.lineTargetPending && source.resolution) {
       this.lineTargetPending = false;
-      const builtin = source.resolution.candidates.find((candidate) => candidate.builtin);
+      const builtin =
+        source.resolution.candidates.find(
+          (candidate) => candidate.builtin && candidate.files === "all",
+        ) ?? source.resolution.candidates.find((candidate) => candidate.builtin);
       if (builtin) current = { ...current, chosenPanelId: builtin.id, picker: null };
     }
     const openWith = stableOpenWith(current.openWith, openWithState(source.resolution));

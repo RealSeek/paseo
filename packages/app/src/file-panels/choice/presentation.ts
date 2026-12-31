@@ -7,6 +7,8 @@ const BUILTIN_PRESENTATION = {
   "builtin:markdown": { title: "markdown", icon: "FileText" },
   "builtin:html": { title: "html", icon: "FileCode" },
   "builtin:image": { title: "image", icon: "Image" },
+  "builtin:document": { title: "document", icon: "FileText" },
+  "builtin:media": { title: "media", icon: "Play" },
   "builtin:source": { title: "source", icon: "Code" },
 } as const;
 

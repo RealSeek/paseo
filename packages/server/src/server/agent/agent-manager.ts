@@ -136,6 +136,7 @@ import {
   renderProviderPromptText,
 } from "./provider-switch/index.js";
 import type { AgentOwner } from "./agent-owner.js";
+import type { ManagedMcp } from "./managed-mcp.js";
 import type {
   AgentTimelineFetchOptions,
   AgentTimelineFetchResult,
@@ -811,6 +812,7 @@ type FirstSessionOrigin =
   | { kind: "reopened"; record: StoredAgentRecord; publishWhenReady?: boolean };
 
 export interface AgentManagerOptions {
+  managedMcp?: ManagedMcp;
   pluginLifecycle?: PluginLifecycle;
   /** An internal workspace makes every agent created inside it internal. */
   clients?: ProviderClientMap;
@@ -1694,6 +1696,7 @@ export class AgentManager {
   private readonly agentStreamCoalescer: AgentStreamCoalescer;
   private mcpBaseUrl: string | null;
   private readonly mcpTokenRegistry: AgentMcpTokenRegistry;
+  readonly managedMcp?: ManagedMcp;
   private readonly launchingAgents = new Set<string>();
   private readonly pluginSessions: PluginSessionsRuntime | undefined;
   private paseoToolsEnabled = true;
@@ -1721,6 +1724,7 @@ export class AgentManager {
   private acceptingAgentRegistrations = true;
 
   constructor(options: AgentManagerOptions) {
+    this.managedMcp = options.managedMcp;
     this.pluginLifecycle = options.pluginLifecycle;
     this.pluginSessions = options.pluginSessions;
     this.timeline = options.timeline ?? new AgentTimeline();
@@ -1994,7 +1998,10 @@ export class AgentManager {
   private async needsPluginSessionReload(agentId: string): Promise<boolean> {
     const agent = this.getAgent(agentId);
     if (!agent || agent.lifecycle === "closed" || this.hasInFlightRun(agentId)) return false;
-    return (await this.refreshPluginTools(agentId)).stale && this.isPluginSessionIdle(agentId);
+    return (
+      (this.managedMcp?.stale(agentId) || (await this.refreshPluginTools(agentId)).stale) &&
+      this.isPluginSessionIdle(agentId)
+    );
   }
 
   private isPluginSessionIdle(agentId: string): boolean {
@@ -2086,6 +2093,7 @@ export class AgentManager {
   }
 
   private detachPluginTools(agentId: string): void {
+    this.managedMcp?.close(agentId);
     this.pluginSessions?.closeSession(agentId);
   }
 
@@ -4033,6 +4041,7 @@ export class AgentManager {
     try {
       return await launch();
     } catch (error) {
+      this.managedMcp?.failed(agentId);
       this.pluginSessions?.sessionLaunchFailed(agentId);
       if (!this.agents.has(agentId)) {
         this.mcpTokenRegistry.revoke(agentId);
@@ -4254,7 +4263,9 @@ export class AgentManager {
     const mcpServers = stripInternalPaseoMcpServer(providerLaunchConfig).mcpServers ?? {};
     if (
       Object.keys(mcpServers).length > 0 &&
-      existing.session.capabilities.supportsMcpServers !== true
+      existing.session.capabilities.supportsMcpServers !== true &&
+      // An unconfigured Pi session has not probed MCP yet. Validate the new session after launch.
+      this.adapterOf(storedConfig.provider) !== "pi"
     ) {
       throw this.unsupportedMcpError(providerLaunchConfig, launchContext);
     }
@@ -7999,6 +8010,7 @@ export class AgentManager {
       registered = true;
       // The agent now runs this launch, so its plugin open describes the running session.
       this.pluginSessions?.sessionLaunched(resolvedAgentId);
+      this.managedMcp?.launched(resolvedAgentId);
       // Initialize previousStatus to track transitions
       this.previousStatuses.set(resolvedAgentId, managed.lifecycle);
       await this.applyInitialRegisterTimeline(managed, session, timelineInit);
@@ -10372,6 +10384,8 @@ export class AgentManager {
       defaultPrompt: this.defaultSystemPromptEnabled
         ? buildDefaultPaseoSystemPrompt(toolSupport.promptTools)
         : undefined,
+      ssh: toolSupport.ssh,
+      teamInstructions: toolSupport.teamInstructions,
       userAppendSystemPrompt: this.appendSystemPrompt,
     });
   }
@@ -10457,8 +10471,18 @@ export class AgentManager {
       agentId,
       paseoToolPolicy,
       toolSupport,
+      nativePluginTools: client.nativePluginTools,
     });
     await this.attachProjectResourceApproval(launchContext, cwd, opening);
+    if (toolSupport.isInteractive && !toolSupport.isInternal) {
+      this.managedMcp?.attach(
+        agentId,
+        storedConfig,
+        launchContext,
+        clientCapabilities,
+        this.adapterOf(storedConfig.provider),
+      );
+    }
     return { launchContext, toolSupport };
   }
 
@@ -10485,6 +10509,7 @@ export class AgentManager {
 
   private async attachLaunchPaseoTools(options: {
     context: AgentLaunchContext;
+    nativePluginTools?: readonly string[];
     agentId: string;
     paseoToolPolicy: ProviderPaseoToolsPolicy | undefined;
     toolSupport: SessionToolSupport;
@@ -10503,6 +10528,21 @@ export class AgentManager {
         ...(useNativeTools && voiceActive && !generalEnabled ? { voiceOnly: true } : {}),
       });
       if (useNativeTools) context.paseoTools = catalog;
+      if (delivery !== "none" && toolSupport.capabilities.appendSystemPrompt) {
+        toolSupport.teamInstructions = catalog.teamInstructions;
+      }
+      toolSupport.ssh =
+        delivery !== "none" &&
+        toolSupport.capabilities.appendSystemPrompt &&
+        catalog.tools.has("ssh_list_servers") &&
+        catalog.tools.has("ssh_execute");
+      if (delivery === "http" && options.nativePluginTools) {
+        const direct = options.nativePluginTools.flatMap((name) => {
+          const tool = catalog.getTool(name);
+          return tool?.group === "plugin" ? [tool] : [];
+        });
+        if (direct.length) context.nativePluginTools = direct;
+      }
     }
   }
 
@@ -10733,6 +10773,8 @@ interface SessionToolSupport {
   delivery: PaseoToolsDelivery;
   /** Which tool sentences the default system prompt may include for this agent. */
   promptTools: { orchestration: boolean; browser: boolean };
+  ssh?: boolean;
+  teamInstructions?: string;
   capabilities: PluginSessionOpenCapabilities;
 }
 

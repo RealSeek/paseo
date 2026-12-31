@@ -4,15 +4,17 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "typecheck": "tsgo -p tsconfig.json --noEmit",
+    "typecheck": "tsgo -p tsconfig.json --noEmit && tsgo -p tsconfig.client.json --noEmit",
     "test": "vitest run"
   },
   "dependencies": {
     "@getpaseo/plugin": "*",
+    "ssh2": "2.0.0",
     "zod": "4.6.7"
   },
   "devDependencies": {
     "@types/node": "20.19.37",
+    "@types/ssh2": "1.15.6",
     "react-i18next": "17.0.8",
     "vitest": "4.1.12"
   }

@@ -3425,6 +3425,8 @@ export class DaemonClientCore {
   }
 
   sendHeartbeat(params: {
+    alertIdleMinutes?: number;
+    notifyFocusedAgent?: boolean;
     deviceType: "web" | "mobile";
     focusedAgentId: string | null;
     focusedTerminalId?: string | null;
@@ -3434,6 +3436,12 @@ export class DaemonClientCore {
   }): void {
     this.sendSessionMessage({
       type: "client_heartbeat",
+      ...(params.alertIdleMinutes === undefined
+        ? {}
+        : {
+            alertIdleMinutes: params.alertIdleMinutes,
+            notifyFocusedAgent: params.notifyFocusedAgent,
+          }),
       deviceType: params.deviceType,
       focusedAgentId: params.focusedAgentId,
       focusedTerminalId: params.focusedTerminalId ?? null,
@@ -7301,6 +7309,41 @@ export class DaemonClientCore {
   // ============================================================================
   // File Explorer
   // ============================================================================
+
+  async managedMcp(action: import("@getpaseo/protocol/managed-mcp").ManagedMcpAction) {
+    const response = await this.sendNamespacedCorrelatedSessionRequest<"managed_mcp.response">({
+      message: { type: "managed_mcp.request", action },
+    });
+    if (response.error) throw new Error(response.error);
+    return response;
+  }
+
+  async previewDocument(
+    workspaceId: string,
+    query: import("@getpaseo/protocol/workspace-library").DocumentQuery,
+    signal?: AbortSignal,
+  ) {
+    const { result, error } =
+      await this.sendNamespacedCorrelatedSessionRequest<"workspace.preview.response">({
+        message: { type: "workspace.preview.request", workspaceId, query },
+        signal,
+      });
+    if (!result) throw new Error(error ?? "Document unavailable");
+    return result;
+  }
+
+  async githubBoard(
+    query: import("@getpaseo/protocol/workspace-library").GithubQuery,
+    signal?: AbortSignal,
+  ) {
+    const { result, error } =
+      await this.sendNamespacedCorrelatedSessionRequest<"github.board.response">({
+        message: { type: "github.board.request", query },
+        signal,
+      });
+    if (!result) throw new Error(error ?? "GitHub unavailable");
+    return result;
+  }
 
   private async requestFileExplorer(
     cwd: string,
