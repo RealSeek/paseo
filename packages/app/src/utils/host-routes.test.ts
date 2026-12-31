@@ -13,6 +13,7 @@ import {
   encodeFilePathForPathSegment,
   encodeWorkspaceIdForPathSegment,
   buildClientHostSettingsRoute,
+  buildSettingsHostSectionRoute,
   isSettingsSectionSlug,
   normalizeHostSectionSlug,
   normalizeSettingsSectionSlug,
@@ -273,6 +274,16 @@ describe("global routes", () => {
 });
 
 describe("host settings section slugs", () => {
+  it.each(["shared-mcp", "paseo-team", "ssh-servers"] as const)(
+    "keeps the selected host and opens %s directly",
+    (section) => {
+      expect(normalizeHostSectionSlug(section)).toBe(section);
+      expect(buildSettingsHostSectionRoute("host A", section)).toBe(
+        `/settings/hosts/host%20A/${section}`,
+      );
+    },
+  );
+
   it("keeps current host settings sections", () => {
     expect(normalizeHostSectionSlug("providers")).toBe("providers");
     expect(normalizeHostSectionSlug("agent-profiles")).toBe("agent-profiles");

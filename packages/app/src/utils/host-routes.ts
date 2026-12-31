@@ -526,6 +526,9 @@ export const HOST_SECTION_SLUGS = [
   "devices",
   "mcp-server",
   "daemon",
+  "shared-mcp",
+  "paseo-team",
+  "ssh-servers",
 ] as const;
 
 export type HostSectionSlug = (typeof HOST_SECTION_SLUGS)[number];

@@ -3400,6 +3400,9 @@ export const ar: TranslationResources = {
       sendFailedTitle: "تعذر إرسال إشعار الاختبار",
     },
     hostSections: {
+      sharedMcp: "خوادم MCP المشتركة",
+      team: "تعاون النماذج",
+      sshServers: "خوادم SSH",
       projects: "المشاريع",
       connections: "اتصالات",
       agents: "Agents",

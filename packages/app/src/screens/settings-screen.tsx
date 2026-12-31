@@ -37,7 +37,12 @@ import MessageSquare from "lucide-react-native/icons/message-square";
 import Layers from "lucide-react-native/icons/layers";
 import Laptop from "lucide-react-native/icons/laptop";
 import Cable from "lucide-react-native/icons/cable";
+import Plug from "lucide-react-native/icons/plug";
+import Waypoints from "lucide-react-native/icons/waypoints";
+import Terminal from "lucide-react-native/icons/terminal";
 import { McpServerSettings } from "@/mcp-server";
+import { ManagedMcpSettings } from "@/mcp-server/managed";
+import { useInstalledPlugins } from "@/plugins/registry";
 import { useHostFeature } from "@/runtime/host-features";
 import { DropdownTrigger } from "@/components/ui/dropdown-trigger";
 import { ComboboxTrigger, type ComboboxTriggerState } from "@/components/ui/combobox-trigger";
@@ -130,6 +135,7 @@ import { AgentProfilePage, AgentProfilesListAndItem } from "@/agent-profiles";
 import { PairDeviceHeaderAction } from "@/devices";
 import {
   HostDevicesPage,
+  BuiltinToolSettings,
   HostToolsPage,
   HostDaemonPage,
   HostWorkspacesPage,
@@ -265,6 +271,9 @@ const HOST_SECTION_ITEMS: HostSectionItem[] = [
   { id: "devices", labelKey: "devices.title", icon: Smartphone },
   { id: "mcp-server", labelKey: "mcpServer.title", icon: Cable },
   { id: "daemon", labelKey: "settings.hostSections.daemon", icon: Server },
+  { id: "shared-mcp", labelKey: "settings.hostSections.sharedMcp", icon: Plug },
+  { id: "paseo-team", labelKey: "settings.hostSections.team", icon: Waypoints },
+  { id: "ssh-servers", labelKey: "settings.hostSections.sshServers", icon: Terminal },
 ];
 
 /** The host section a view is in. An open item's page is in its list's section. */
@@ -299,6 +308,17 @@ function renderHostSettingsContent(view: Extract<SettingsView, { kind: "host" }>
       return <McpServerSettings serverId={view.serverId} />;
     case "daemon":
       return <HostDaemonPage serverId={view.serverId} />;
+    case "shared-mcp":
+      return <ManagedMcpSettings key={view.serverId} serverId={view.serverId} />;
+    case "paseo-team":
+    case "ssh-servers":
+      return (
+        <BuiltinToolSettings
+          key={`${view.serverId}:${view.section}`}
+          serverId={view.serverId}
+          pluginId={view.section}
+        />
+      );
   }
 }
 
@@ -1235,9 +1255,18 @@ function SettingsSidebar({
   const isDesktopApp = isElectronRuntime();
   const hardwareKeyboardPresent = useHardwareKeyboardPresent();
   const supportsMcpServer = useHostFeature(activeHostServerId, "mcpServer");
-  const hostItems = HOST_SECTION_ITEMS.filter(
-    (item) => item.id !== "mcp-server" || supportsMcpServer,
-  );
+  const supportsSharedMcp = useHostFeature(activeHostServerId, "managedMcp");
+  const plugins = useInstalledPlugins();
+  const hostItems = HOST_SECTION_ITEMS.filter(({ id }) => {
+    if (id === "mcp-server") return supportsMcpServer;
+    if (id === "shared-mcp") return supportsSharedMcp;
+    if (id === "paseo-team" || id === "ssh-servers") {
+      return plugins.some(
+        (p) => p.serverId === activeHostServerId && p.id === id && p.settingsScreens.length > 0,
+      );
+    }
+    return true;
+  });
   const items = SIDEBAR_SECTION_ITEMS.filter((item) =>
     isSectionAvailable(item, isDesktopApp, hardwareKeyboardPresent),
   );
@@ -1565,7 +1594,7 @@ function SettingsScreenContent({ view, onContentLayout }: SettingsScreenProps) {
   const sortedHosts = useSortedHosts(hosts, localServerId);
   const selectedSettingsHostServerId = useSettingsHostSelection();
 
-  // The host the four sections scope to: the host on the active view, otherwise
+  // The host sections use the host on the active view, otherwise
   // the picker choice, otherwise the connected local daemon, otherwise the first host.
   const activeHostServerId = useMemo(() => {
     if (

@@ -3331,6 +3331,9 @@ export const ptBR: TranslationResources = {
       sendFailedTitle: "Não foi possível enviar a notificação de teste",
     },
     hostSections: {
+      sharedMcp: "Servidores MCP compartilhados",
+      team: "Colaboração entre modelos",
+      sshServers: "Servidores SSH",
       projects: "Projetos",
       connections: "Conexões",
       agents: "Agentes",

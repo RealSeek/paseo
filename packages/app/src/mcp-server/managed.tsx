@@ -25,7 +25,7 @@ import {
 } from "./managed-model";
 
 const en = {
-  title: "Shared MCP servers",
+  unsupported: "Shared MCP servers are unavailable on this host.",
   description:
     "Enabled services are available to supported agents on this host. Changes apply on launch, resume or the next idle prompt.",
   name: "Server name",
@@ -52,7 +52,7 @@ const en = {
   testHint: "Testing starts the command or connects from this host. Saving alone does neither.",
 };
 const zh: typeof en = {
-  title: "共享 MCP 服务",
+  unsupported: "当前主机不支持共享 MCP 服务。",
   description: "在此主机配置一次，支持的客户端均可使用。新建、恢复或空闲会话下次发消息时生效。",
   name: "服务名称",
   command: "主机上的启动命令",
@@ -363,6 +363,7 @@ function Editor({
 }
 
 export function ManagedMcpSettings({ serverId }: { serverId: string }) {
+  const { t: translate } = useTranslation();
   const supported = useHostFeature(serverId, "managedMcp");
   const client = useHostRuntimeClient(serverId);
   const t = useCopy();
@@ -411,9 +412,16 @@ export function ManagedMcpSettings({ serverId }: { serverId: string }) {
   );
   const close = useCallback(() => edit(undefined), []);
   const add = useCallback(() => edit(null), []);
-  if (!supported) return null;
+  if (!state && (!client || !supported)) {
+    return (
+      <SettingsCard>
+        <SettingsRow hint={!client ? translate("mcpServer.unavailable") : t.unsupported} />
+      </SettingsCard>
+    );
+  }
   return (
-    <SettingsSection title={t.title}>
+    <SettingsSection title={translate("settings.hostSections.sharedMcp")}>
+      {!client && <Text style={s.hint}>{translate("mcpServer.unavailable")}</Text>}
       {editing !== undefined ? (
         <Editor serverId={serverId} service={editing} onSave={save} cancel={close} />
       ) : (

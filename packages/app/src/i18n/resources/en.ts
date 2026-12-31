@@ -3352,6 +3352,9 @@ export const en = {
       sendFailedTitle: "Unable to send test notification",
     },
     hostSections: {
+      sharedMcp: "Shared MCP servers",
+      team: "Multi-model collaboration",
+      sshServers: "SSH servers",
       projects: "Projects",
       connections: "Connections",
       agents: "Agents",

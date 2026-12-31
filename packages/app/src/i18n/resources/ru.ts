@@ -3413,6 +3413,9 @@ export const ru: TranslationResources = {
       sendFailedTitle: "Не удалось отправить тестовое уведомление",
     },
     hostSections: {
+      sharedMcp: "Общие серверы MCP",
+      team: "Совместная работа моделей",
+      sshServers: "Серверы SSH",
       projects: "Проекты",
       connections: "Подключения",
       agents: "Агенты",

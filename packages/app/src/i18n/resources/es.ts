@@ -3351,6 +3351,9 @@ export const es: TranslationResources = {
       sendFailedTitle: "No se pudo enviar la notificación de prueba",
     },
     hostSections: {
+      sharedMcp: "Servidores MCP compartidos",
+      team: "Colaboración entre modelos",
+      sshServers: "Servidores SSH",
       projects: "Proyectos",
       connections: "Conexiones",
       agents: "Agents",

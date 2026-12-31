@@ -3318,6 +3318,9 @@ export const zhCN: TranslationResources = {
       sendFailedTitle: "无法发送测试通知",
     },
     hostSections: {
+      sharedMcp: "共享 MCP 服务",
+      team: "多模型协作",
+      sshServers: "SSH 服务器",
       projects: "项目",
       connections: "连接",
       agents: "智能体",

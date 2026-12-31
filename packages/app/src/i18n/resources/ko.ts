@@ -3358,6 +3358,9 @@ export const ko: TranslationResources = {
       sendFailedTitle: "테스트 알림을 보낼 수 없음",
     },
     hostSections: {
+      sharedMcp: "공유 MCP 서버",
+      team: "다중 모델 협업",
+      sshServers: "SSH 서버",
       projects: "프로젝트",
       connections: "연결",
       agents: "에이전트",

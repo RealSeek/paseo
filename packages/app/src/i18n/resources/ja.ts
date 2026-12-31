@@ -3333,6 +3333,9 @@ export const ja: TranslationResources = {
       sendFailedTitle: "テスト通知を送信できません",
     },
     hostSections: {
+      sharedMcp: "共有 MCP サーバー",
+      team: "マルチモデル連携",
+      sshServers: "SSH サーバー",
       projects: "プロジェクト",
       connections: "接続",
       agents: "エージェント",
