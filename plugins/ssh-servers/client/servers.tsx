@@ -8,7 +8,7 @@ import {
   type PluginChatFooterItemProps,
   type PluginScreenProps,
 } from "@getpaseo/plugin/client";
-import { Icon, ScrollView, TextInput } from "@getpaseo/plugin/client/ui";
+import { Icon, ScrollView, SettingsSwitch, TextInput } from "@getpaseo/plugin/client/ui";
 import {
   answer,
   connect,
@@ -156,9 +156,11 @@ interface Draft {
   auth: Profile["auth"];
   keyPath: string;
   secret: string;
+  remember: boolean;
 }
-function draftFor(initial?: Profile): Draft {
+function draftFor(initial?: Saved): Draft {
   return {
+    remember: initial?.passwordSaved ?? false,
     name: initial?.name ?? "",
     host: initial?.host ?? "",
     user: initial?.user ?? "",
@@ -168,7 +170,7 @@ function draftFor(initial?: Profile): Draft {
     secret: "",
   };
 }
-function parseDraft(d: Draft) {
+function parseDraft(d: Draft, reuse: boolean) {
   const parsed = profile.safeParse({
     name: d.name,
     host: d.host,
@@ -184,22 +186,26 @@ function parseDraft(d: Draft) {
   )
     return "missing";
   if (d.auth === "key" && !d.keyPath.trim()) return "enterPath";
-  if (d.auth === "password" && !d.secret) return "enterPassword";
+  if (d.auth === "password" && !d.secret && !reuse) return "enterPassword";
   return parsed.data;
 }
 
 function LoginFields({
   s,
   draft,
+  reuse,
+  canSavePasswords,
   onChange,
 }: {
   s: Styles;
   draft: Draft;
+  reuse: boolean;
+  canSavePasswords: boolean;
   onChange: (value: Draft) => void;
 }) {
   const { t } = useTranslation(messages);
   const fields = useMemo(() => {
-    function set(key: keyof Draft) {
+    function set(key: Exclude<keyof Draft, "remember">) {
       return (value: string) => onChange({ ...draft, [key]: value });
     }
     return {
@@ -232,7 +238,13 @@ function LoginFields({
       })),
     [draft, onChange],
   );
+  const remember = useCallback(
+    (value: boolean) => onChange({ ...draft, remember: value }),
+    [draft, onChange],
+  );
   const config = draft.auth === "openssh";
+  let hint = config ? t("config") : t("credentials");
+  if (draft.auth === "password" && draft.remember) hint = t("rememberHint");
   return (
     <View style={s.stack}>
       <View style={s.row}>
@@ -293,22 +305,38 @@ function LoginFields({
             value={draft.secret}
             change={fields.secret}
             secure
-            placeholder={t("secretHint")}
+            placeholder={reuse ? t("reuse") : t("secretHint")}
           />
         </View>
       )}
-      <Text style={s.muted}>{config ? t("config") : t("credentials")}</Text>
+      {draft.auth === "password" && canSavePasswords && (
+        <SettingsSwitch label={t("remember")} value={draft.remember} onValueChange={remember} />
+      )}
+      <Text style={s.muted}>{hint}</Text>
     </View>
+  );
+}
+
+function canReusePassword(draft: Draft, initial?: Saved) {
+  return (
+    !!initial?.passwordSaved &&
+    draft.auth === "password" &&
+    draft.remember &&
+    initial.host === draft.host.trim() &&
+    initial.user === draft.user.trim() &&
+    (initial.port ?? 22) === Number(draft.port || 22)
   );
 }
 
 type Challenge = Exclude<ConnectionResult, { status: "connected" }>;
 function Editor({
   initial,
+  canSavePasswords,
   s,
   done,
 }: {
-  initial?: Profile;
+  initial?: Saved;
+  canSavePasswords: boolean;
   s: Styles;
   done: (notice?: string) => void;
 }) {
@@ -347,11 +375,12 @@ function Editor({
         }),
     }));
   }, [challenge]);
+  const reuse = canReusePassword(draft, initial);
   const submit = useCallback(
     async (save: boolean) => {
       setTested(false);
       setError("");
-      const p = parseDraft(draft);
+      const p = parseDraft(draft, reuse);
       if (typeof p === "string") return setError(t(p));
       if (challenge?.status === "verify") p.fingerprint = challenge.fingerprint;
       saving.current = save;
@@ -363,6 +392,7 @@ function Editor({
             : await login({
                 profile: p,
                 original: initial?.name,
+                rememberPassword: draft.auth === "password" && draft.remember,
                 secret: draft.secret || undefined,
                 save,
               });
@@ -387,7 +417,7 @@ function Editor({
         setBusy(false);
       }
     },
-    [draft, challenge, initial, login, reply, answers, done, t],
+    [draft, reuse, challenge, initial, login, reply, answers, done, t],
   );
   const save = useCallback(() => void submit(true), [submit]);
   const test = useCallback(() => void submit(false), [submit]);
@@ -398,7 +428,15 @@ function Editor({
     <View style={s.card}>
       <Text style={s.title}>{initial?.name ?? t("add")}</Text>
       {busy ? <Text style={s.muted}>{t("wait")}</Text> : null}
-      {!busy && !challenge && <LoginFields s={s} draft={draft} onChange={change} />}
+      {!busy && !challenge && (
+        <LoginFields
+          s={s}
+          draft={draft}
+          onChange={change}
+          reuse={reuse}
+          canSavePasswords={canSavePasswords}
+        />
+      )}
       {initial && !challenge && <Text style={s.muted}>{t("unsaved")}</Text>}
       {challenge && (
         <Text selectable style={s.title}>
@@ -442,6 +480,13 @@ function Editor({
 
 type Saved = Snapshot["profiles"][number];
 type Change = RpcInput<typeof manage>;
+function serverStatus(server: Saved, hidden: boolean) {
+  if (hidden) return "hidden";
+  if (server.auth === "openssh") return "openssh";
+  if (server.onDemand) return "onDemand";
+  return server.unlocked ? "ready" : "locked";
+}
+
 function ServerCard({
   s,
   server,
@@ -453,18 +498,15 @@ function ServerCard({
   s: Styles;
   server: Saved;
   agentId?: string;
-  onEdit: (p: Profile) => void;
+  onEdit: (p: Saved) => void;
   change: (action: Change) => void;
   busy: boolean;
 }) {
   const { t } = useTranslation(messages);
   const [remove, setRemove] = useState(false);
-  const { enabled, unlocked, onDemand, ...p } = server;
-  const name = p.name;
-  const edit = useCallback(() => {
-    const { enabled: _e, unlocked: _u, onDemand: _o, ...data } = server;
-    onEdit(data);
-  }, [server, onEdit]);
+  const { enabled, unlocked, name } = server;
+  const edit = useCallback(() => onEdit(server), [server, onEdit]);
+  const forget = useCallback(() => change({ action: "forget", name }), [change, name]);
   const toggle = useCallback(() => {
     if (agentId) change({ action: "visibility", name, agentId, enabled: !enabled });
   }, [change, name, agentId, enabled]);
@@ -474,11 +516,8 @@ function ServerCard({
     setRemove(!remove);
   }, [remove, change, name]);
   const cancel = useCallback(() => setRemove(false), []);
-  let status = unlocked ? t("ready") : t("locked");
-  if (onDemand) status = t("onDemand");
-  if (p.auth === "openssh") status = t("openssh");
-  const hidden = agentId && !enabled;
-  if (hidden) status = t("hidden");
+  const hidden = !!agentId && !enabled;
+  const status = t(serverStatus(server, hidden));
   return (
     <View style={s.card}>
       <View style={s.row}>
@@ -487,11 +526,15 @@ function ServerCard({
         <Text style={unlocked && !hidden ? s.success : s.muted}>{status}</Text>
       </View>
       <Text selectable style={s.muted}>
-        {destination(p)} · {t(p.auth)}
+        {destination(server)} · {t(server.auth)}
       </Text>
-      {p.fingerprint && (
+      {server.passwordSaved && <Text style={s.muted}>{t("passwordSaved")}</Text>}
+      {server.passwordSaved && !server.fingerprint && (
+        <Text style={s.warning}>{t("needsFingerprint")}</Text>
+      )}
+      {server.fingerprint && (
         <Text selectable style={s.small}>
-          {p.fingerprint}
+          {server.fingerprint}
         </Text>
       )}
       {remove && <Text style={s.warning}>{t("removeConfirm")}</Text>}
@@ -516,7 +559,10 @@ function ServerCard({
               disabled={busy}
               onPress={edit}
             />
-            {unlocked && p.auth !== "openssh" && (
+            {server.passwordSaved && (
+              <Action s={s} label={t("forget")} disabled={busy} onPress={forget} />
+            )}
+            {unlocked && server.auth !== "openssh" && (
               <Action s={s} label={t("lock")} disabled={busy} onPress={lock} />
             )}
           </>
@@ -537,7 +583,7 @@ export function Servers({ theme, host, params, navigation }: PluginScreenProps) 
   );
   const [state, setState] = useState<Snapshot>();
   const subscription = useSubscription(watch, { agentId }, setState);
-  const [edit, setEdit] = useState<Profile | null>();
+  const [edit, setEdit] = useState<Saved | null>();
   const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -549,8 +595,14 @@ export function Servers({ theme, host, params, navigation }: PluginScreenProps) 
       setNotice("");
       try {
         await update(input);
-        const label = input.action === "lock" ? t("disconnected") : t("changed");
-        setNotice(input.action === "remove" ? t("removed") : label);
+        const notices = {
+          forget: "forgotten",
+          lock: "disconnected",
+          remove: "removed",
+          visibility: "changed",
+          decide: "changed",
+        } as const;
+        setNotice(t(notices[input.action]));
       } catch (err) {
         setError(err instanceof Error ? err.message : String(err));
       } finally {
@@ -559,7 +611,7 @@ export function Servers({ theme, host, params, navigation }: PluginScreenProps) 
     },
     [update, t],
   );
-  const open = useCallback((p: Profile | null) => {
+  const open = useCallback((p: Saved | null) => {
     setError("");
     setNotice("");
     setEdit(p);
@@ -591,7 +643,12 @@ export function Servers({ theme, host, params, navigation }: PluginScreenProps) 
           {host.label} · {agentId ? t("scope") : t("help")}
         </Text>
         {edit !== undefined ? (
-          <Editor s={s} initial={edit ?? undefined} done={done} />
+          <Editor
+            s={s}
+            canSavePasswords={state.canSavePasswords}
+            initial={edit ?? undefined}
+            done={done}
+          />
         ) : (
           <>
             {error && <Text style={s.error}>{error}</Text>}

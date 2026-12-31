@@ -601,6 +601,22 @@ test("SSH discovers saved servers live and requires a separate approval for each
     expect(JSON.parse(stored)).toEqual([{ ...p, fingerprint: first.fingerprint }]);
     const available = { servers: [{ name: p.name, ready: true }] };
     expect(await discover()).toEqual(available);
+    if (process.platform === "win32") {
+      // Saving a password closes the initial connection. The approved commands below reconnect.
+      const saved = {
+        original: p.name,
+        profile: p,
+        rememberPassword: true,
+        save: true,
+      };
+      await rpc("ssh.connect", { ...saved, secret: "fixture-secret" });
+      expect(await discover()).toEqual(available);
+      await expect(
+        rpc("ssh.connect", { ...saved, profile: { ...p, user: "other" } }),
+      ).rejects.toThrow(/password required/i);
+      const file = path.join(daemon.paseoHome, "plugin-data", "ssh-servers", "servers.json");
+      expect(await readFile(file, "utf8")).toBe(stored);
+    }
     const run = () => catalog.executeTool("ssh_execute", { server: p.name, command: "hostname" });
     const events: { pending: { id: string }[] }[] = [];
     const subscription = client.observePluginRpc("ssh-servers", "ssh.watch", {
@@ -657,6 +673,13 @@ test("SSH discovers saved servers live and requires a separate approval for each
     await rpc("ssh.manage", { action: "lock", name: p.name });
     expect(await discover()).toEqual({ servers: [{ name: p.name, ready: false }] });
     expect((await run()).isError).toBe(true);
+    if (process.platform === "win32") {
+      const reconnect = { original: p.name, profile: p, rememberPassword: true, save: true };
+      await rpc("ssh.connect", reconnect);
+      await rpc("ssh.manage", { action: "forget", name: p.name });
+      expect(await discover()).toEqual({ servers: [{ name: p.name, ready: false }] });
+      await expect(rpc("ssh.connect", reconnect)).rejects.toThrow(/password required/i);
+    }
     await rpc("ssh.manage", { action: "remove", name: p.name });
     expect(await discover()).toEqual({ servers: [] });
   } finally {

@@ -14,6 +14,7 @@ import {
   type Approval,
   type Snapshot,
 } from "./shared/contracts.js";
+import { passwordTarget, windowsCredentials } from "./server/passwords.js";
 import { execute, Login } from "./server/transport.js";
 
 const savedProfile = profile.extend({ onDemand: z.literal(true).optional() });
@@ -31,6 +32,19 @@ export default async function contribute(server: PluginServerContext) {
       .parse(JSON.parse(raw))
       .map((p) => [p.name, p]),
   );
+  const target = (p: SavedProfile) => passwordTarget(server.dataDir, p);
+  const savedPasswords = new Set<string>();
+  const passwordSaved = (p: SavedProfile) => p.auth === "password" && savedPasswords.has(target(p));
+  const canSavePasswords = process.platform === "win32";
+  const targets = [...profiles.values()].filter((p) => p.auth === "password").map(target);
+  if (canSavePasswords && targets.length) {
+    try {
+      const found = await windowsCredentials({ action: "has", targets });
+      for (const id of found.split(/\r?\n/)) if (id) savedPasswords.add(id);
+    } catch (error) {
+      console.error("Unable to check saved SSH passwords", error);
+    }
+  }
   const logins = new Map<string, Login>();
   const sessions = new Map<string, Login>();
   const hidden = new Map<string, Set<string>>();
@@ -41,8 +55,10 @@ export default async function contribute(server: PluginServerContext) {
     for (const send of listeners) send();
   };
   const disconnected = new Set<string>();
+  const onDemand = (p: SavedProfile) =>
+    p.auth === "password" ? !!p.fingerprint && passwordSaved(p) : !!p.onDemand;
   const unlocked = (p: SavedProfile) =>
-    p.auth === "openssh" || sessions.has(p.name) || (!!p.onDemand && !disconnected.has(p.name));
+    p.auth === "openssh" || sessions.has(p.name) || (onDemand(p) && !disconnected.has(p.name));
   let writing = false;
 
   function settle(id: string, allow: boolean) {
@@ -86,7 +102,34 @@ export default async function contribute(server: PluginServerContext) {
     previous?.cancel();
   }
 
-  async function replace(previous: SavedProfile | undefined, next?: SavedProfile) {
+  async function persistProfiles(previous?: SavedProfile, next?: SavedProfile, password?: string) {
+    const rows = [...profiles.values()].filter((p) => p !== previous);
+    if (next) rows.push(next);
+    await writeFile(file + ".tmp", JSON.stringify(rows, null, 2), { mode: 0o600 });
+    const oldTarget = previous && passwordSaved(previous) ? target(previous) : undefined;
+    const newTarget = next && password ? target(next) : undefined;
+    if (newTarget && password) {
+      await windowsCredentials({ action: "save", target: newTarget, password });
+    }
+    try {
+      if (oldTarget && oldTarget !== newTarget) {
+        await windowsCredentials({ action: "delete", target: oldTarget });
+        savedPasswords.delete(oldTarget);
+      }
+      await rename(file + ".tmp", file);
+    } catch (error) {
+      if (newTarget && newTarget !== oldTarget)
+        await windowsCredentials({ action: "delete", target: newTarget });
+      throw error;
+    }
+    if (newTarget) savedPasswords.add(newTarget);
+  }
+
+  async function replace(
+    previous: SavedProfile | undefined,
+    next?: SavedProfile,
+    password?: string,
+  ) {
     if (writing) throw new Error("Another SSH connection is being saved. Try again.");
     if (previous && profiles.get(previous.name) !== previous)
       throw new Error("SSH connection changed. Reopen it.");
@@ -94,10 +137,7 @@ export default async function contribute(server: PluginServerContext) {
       throw new Error("SSH server name already exists.");
     writing = true;
     try {
-      const rows = [...profiles.values()].filter((p) => p !== previous);
-      if (next) rows.push(next);
-      await writeFile(file + ".tmp", JSON.stringify(rows, null, 2), { mode: 0o600 });
-      await rename(file + ".tmp", file);
+      await persistProfiles(previous, next, password);
       if (previous) {
         disconnect(previous.name);
         disconnected.delete(previous.name);
@@ -107,6 +147,7 @@ export default async function contribute(server: PluginServerContext) {
         }
       }
       if (next) profiles.set(next.name, next);
+
       notify();
     } finally {
       writing = false;
@@ -116,11 +157,13 @@ export default async function contribute(server: PluginServerContext) {
   server.handle(watch, ({ agentId, approvalsOnly }, { push }) => {
     const send = () => {
       const snapshot: Snapshot = {
+        canSavePasswords,
         profiles: approvalsOnly
           ? []
           : [...profiles.values()].map((p) =>
               Object.assign({}, p, {
-                onDemand: !!p.onDemand && !sessions.has(p.name) && unlocked(p),
+                passwordSaved: passwordSaved(p),
+                onDemand: onDemand(p) && !sessions.has(p.name) && unlocked(p),
                 unlocked: unlocked(p),
                 enabled: !!agentId && !hidden.get(agentId)?.has(p.name),
               }),
@@ -138,55 +181,69 @@ export default async function contribute(server: PluginServerContext) {
     };
   });
 
-  server.handle(connect, async ({ profile: p, original, secret, save }, { account }) => {
-    const previous = original ? profiles.get(original) : undefined;
-    if (original && !previous) throw new Error("Unknown SSH connection");
-    if (
-      previous &&
-      previous.host === p.host &&
-      (previous.port ?? 22) === (p.port ?? 22) &&
-      previous.fingerprint &&
-      p.auth !== "openssh"
-    ) {
-      p.fingerprint = previous.fingerprint;
-    }
-    if (p.auth === "openssh") {
-      delete p.fingerprint;
-      const test = await execute(p, undefined, "echo paseo-ssh-ok", AbortSignal.timeout(18_000));
-      if (test.exitCode !== 0 || !test.output.includes("paseo-ssh-ok"))
-        throw new Error(test.output.slice(0, 500) || "OpenSSH connection failed");
-      if (save) await replace(previous, p);
-      return { status: "connected" as const };
-    }
-    const login = new Login(
-      account.id,
-      async (client) => {
-        if (!save) {
-          client.end();
-          return;
-        }
-        const onDemand = p.auth === "agent" || (p.auth === "key" && !secret);
-        await replace(previous, onDemand ? { ...p, onDemand: true } : p);
-        if (logins.has(login.id)) sessions.set(p.name, login);
-        notify();
-      },
-      () => {
-        logins.delete(login.id);
-        if (sessions.get(p.name) === login) {
-          sessions.delete(p.name);
-          cancelCalls(p.name);
+  function savedLogin(previous: SavedProfile | undefined, p: SavedProfile) {
+    if (!previous || previous.host !== p.host || (previous.port ?? 22) !== (p.port ?? 22)) return;
+    if (previous.fingerprint && p.auth !== "openssh") p.fingerprint = previous.fingerprint;
+    if (previous.user === p.user && p.auth === "password" && passwordSaved(previous))
+      return target(previous);
+  }
+
+  server.handle(
+    connect,
+    async ({ profile: p, original, secret, save, rememberPassword }, { account }) => {
+      const previous = original ? profiles.get(original) : undefined;
+      if (original && !previous) throw new Error("Unknown SSH connection");
+      const storedTarget = savedLogin(previous, p);
+      const remember = rememberPassword && p.auth === "password";
+      if (remember && !secret && storedTarget) {
+        secret = await windowsCredentials({ action: "read", target: storedTarget });
+      }
+      if (p.auth === "openssh") {
+        delete p.fingerprint;
+        const test = await execute(p, undefined, "echo paseo-ssh-ok", AbortSignal.timeout(18_000));
+        if (test.exitCode !== 0 || !test.output.includes("paseo-ssh-ok"))
+          throw new Error(test.output.slice(0, 500) || "OpenSSH connection failed");
+        if (save) await replace(previous, p);
+        return { status: "connected" as const };
+      }
+      const login = new Login(
+        account.id,
+        async (client) => {
+          if (!save) {
+            client.end();
+            return;
+          }
+          const automatic = p.auth === "agent" || (p.auth === "key" && !secret);
+          await replace(
+            previous,
+            automatic ? { ...p, onDemand: true } : p,
+            remember ? secret : undefined,
+          );
+          if (remember) {
+            client.end();
+            return;
+          }
+          if (logins.has(login.id)) sessions.set(p.name, login);
           notify();
-        }
-      },
-    );
-    logins.set(login.id, login);
-    try {
-      return await login.start(p, secret);
-    } catch (error) {
-      login.cancel();
-      throw error;
-    }
-  });
+        },
+        () => {
+          logins.delete(login.id);
+          if (sessions.get(p.name) === login) {
+            sessions.delete(p.name);
+            cancelCalls(p.name);
+            notify();
+          }
+        },
+      );
+      logins.set(login.id, login);
+      try {
+        return await login.start(p, secret);
+      } catch (error) {
+        login.cancel();
+        throw error;
+      }
+    },
+  );
 
   server.handle(answer, async ({ id, answers }, { account }) => {
     const login = logins.get(id);
@@ -205,6 +262,9 @@ export default async function contribute(server: PluginServerContext) {
       switch (input.action) {
         case "remove":
           await replace(p);
+          break;
+        case "forget":
+          if (passwordSaved(p)) await replace(p, p);
           break;
         case "lock":
           disconnected.add(p.name);
@@ -236,13 +296,16 @@ export default async function contribute(server: PluginServerContext) {
     const session = sessions.get(name);
     // Only reconnect after this command was approved. A temporary connection
     // belongs to this call, so cancellation cannot close another call's channel.
-    const temporary = !session && p.onDemand ? new Login(request.agentId) : undefined;
+    const temporary = !session && onDemand(p) ? new Login(request.agentId) : undefined;
     const abortLogin = () => temporary?.cancel();
     try {
       if (temporary) {
         execution.throwIfAborted();
         execution.addEventListener("abort", abortLogin, { once: true });
-        const login = await temporary.start(p, undefined, execution);
+        const password = passwordSaved(p)
+          ? await windowsCredentials({ action: "read", target: target(p) })
+          : undefined;
+        const login = await temporary.start(p, password, execution);
         if (login.status !== "connected")
           throw new Error("Reconnect and verify the host in SSH server settings.");
       }

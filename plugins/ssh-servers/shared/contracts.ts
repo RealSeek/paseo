@@ -51,8 +51,14 @@ export const watch = defineSubscription({
   permissions: ["daemon.manage"],
   input: z.object({ agentId: z.string().optional(), approvalsOnly: z.boolean().optional() }),
   event: z.object({
+    canSavePasswords: z.boolean(),
     profiles: z.array(
-      profile.extend({ enabled: z.boolean(), unlocked: z.boolean(), onDemand: z.boolean() }),
+      profile.extend({
+        enabled: z.boolean(),
+        unlocked: z.boolean(),
+        onDemand: z.boolean(),
+        passwordSaved: z.boolean(),
+      }),
     ),
     pending: z.array(approval),
   }),
@@ -71,6 +77,7 @@ export const connect = defineRpc({
     profile,
     original: name.optional(),
     secret: z.string().max(4096).optional(),
+    rememberPassword: z.boolean().optional(),
     save: z.boolean(),
   }),
   output: connectionResult,
@@ -87,6 +94,7 @@ export const manage = defineRpc({
   input: z.discriminatedUnion("action", [
     z.object({ action: z.literal("remove"), name }),
     z.object({ action: z.literal("lock"), name }),
+    z.object({ action: z.literal("forget"), name }),
     z.object({
       action: z.literal("visibility"),
       name,
