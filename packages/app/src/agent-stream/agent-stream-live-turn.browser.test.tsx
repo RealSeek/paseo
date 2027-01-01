@@ -1322,6 +1322,55 @@ describe("AgentStreamView optimistic steer footer geometry", () => {
     expect(frame2.footerTops).toEqual(frame1.footerTops);
   });
 
+  it("keeps updated documents in the reply column and folds them in a narrow pane", async () => {
+    const serverId = "host-a";
+    const paths = ["reports/Progress update.md", "reports/Order reconciliation 2027-01-02.xlsx"];
+    const files = paths.map((path) => ({ path, size: 128, modified: Date.now() }));
+    const client = createConnectedHostClient({
+      serverId,
+      features: { workspaceLibrary: true },
+      answers: {
+        previewDocument: async () => ({ kind: "list", files, truncated: false }),
+      },
+    });
+    const runtime = await connectHostRuntime({ serverId, client });
+    const open = vi.fn();
+    const text = "Reports updated";
+    const items = [userPrompt("u1", "Update reports"), assistantReply("a1", text)];
+    const wide = { width: 1200, height: 510 };
+    const narrow = { width: 320, height: 510 };
+    function stream(active: boolean, frame = wide) {
+      const props = baseProps("doc-agent", items, [], active);
+      props.context.workspaceId = "reports";
+      return (
+        <HostRuntimeStoreProvider store={runtime}>
+          <View style={frame}>
+            <AgentStreamView {...props} onOpenWorkspaceFile={open} />
+          </View>
+        </HostRuntimeStoreProvider>
+      );
+    }
+    try {
+      mountStream(stream(true));
+      act(() => root.render(streamTree(stream(false))));
+      const line = () => container.querySelector<HTMLElement>('[data-testid="attachment-line"]');
+      await vi.waitFor(() => expect(line()).toBeTruthy());
+      await nextAnimationFrames();
+      const rect = line()!.getBoundingClientRect();
+      expect(rect.left).toBeCloseTo(rectOfText(text).left, 0);
+      expect(rect.top).toBeGreaterThan(rectOfText(text).bottom);
+      await page.getByRole("button", { name: paths[0] }).click();
+      expect(open).toHaveBeenCalledWith({ location: { path: paths[0] }, disposition: "preferred" });
+      act(() => root.render(streamTree(stream(false, narrow))));
+      await page.getByTestId("attachment-summary").click();
+      await page.getByRole("button", { name: paths[1] }).click();
+      expect(open).toHaveBeenCalledWith({ location: { path: paths[1] }, disposition: "preferred" });
+    } finally {
+      runtime.dispose();
+      useSessionStore.getState().clearSession(serverId);
+    }
+  });
+
   it("passes the resolved absolute directory path when opening an inline directory link", async () => {
     const onOpenWorkspaceDirectory = vi.fn();
     useSessionStore.getState().clearSession("host-a");

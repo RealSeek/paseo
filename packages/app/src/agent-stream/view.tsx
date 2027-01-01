@@ -625,6 +625,9 @@ const AgentStreamViewComponent = forwardRef<AgentStreamViewHandle, AgentStreamVi
     const handleToolCallOpenFile = useStableEvent((filePath: string) => {
       handleInlinePathPress({ raw: filePath, path: filePath }, "preferred");
     });
+    const openTurnDocument = useStableEvent((path: string) => {
+      if (isActive) openInlineFile({ path }, "preferred");
+    });
 
     const handleForkAssistantTurn: AssistantTurnForkHandler = useStableEvent(
       async ({ target, boundary }) => {
@@ -1307,14 +1310,16 @@ const AgentStreamViewComponent = forwardRef<AgentStreamViewHandle, AgentStreamVi
         !readOnly && !insideChatFooter && (hasChatFooterItems || showDocuments) ? (
           <>
             {showDocuments && workspaceId && (
-              <TurnDocuments
-                key={agentId}
-                workspaceId={workspaceId}
-                serverId={resolvedServerId}
-                active={isTurnActive}
-                startedAt={effectiveTurnPresentation.startedAt}
-                open={handleToolCallOpenFile}
-              />
+              <View style={stylesheet.contentWrapper}>
+                <TurnDocuments
+                  key={agentId}
+                  workspaceId={workspaceId}
+                  serverId={resolvedServerId}
+                  active={isTurnActive}
+                  startedAt={effectiveTurnPresentation.startedAt}
+                  open={openTurnDocument}
+                />
+              </View>
             )}
             {hasChatFooterItems && (
               <PluginChatFooterItems
@@ -1335,7 +1340,7 @@ const AgentStreamViewComponent = forwardRef<AgentStreamViewHandle, AgentStreamVi
         showDocuments,
         isTurnActive,
         effectiveTurnPresentation.startedAt,
-        handleToolCallOpenFile,
+        openTurnDocument,
       ],
     );
     const renderLiveAuxiliary = useCallback<StreamSegmentRenderers["renderLiveAuxiliary"]>(

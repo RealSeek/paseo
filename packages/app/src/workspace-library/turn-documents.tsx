@@ -1,8 +1,11 @@
 import { useEffect, useRef, useState } from "react";
 import { Text, View } from "react-native";
+import { StyleSheet } from "react-native-unistyles";
+import { CompactAttachments } from "@/components/compact-attachments";
+import { contentEntry } from "@/components/compact-attachments/entries";
+import { MaterialFileIcon } from "@/components/material-file-icon";
 import { useHostQuery } from "@/data/host-query";
-import { Button } from "@/components/ui/button";
-import { styles as s, useLibraryCopy } from "./common";
+import { useLibraryCopy } from "./common";
 
 interface Props {
   serverId: string;
@@ -41,19 +44,41 @@ export function TurnDocuments({ serverId, workspaceId, active, startedAt, open }
     (file) => file.modified >= window.from && file.modified <= window.to,
   );
   if (!recent.length) return null;
-  const links = recent
-    .slice(0, 4)
-    .map((file) => ({ path: file.path, show: () => open(file.path) }));
+  const entries = recent.slice(0, 4).map(({ path }) => {
+    const name = path.slice(path.lastIndexOf("/") + 1);
+    const dot = name.lastIndexOf(".");
+    const type = name.slice(dot + 1).toUpperCase();
+    return contentEntry({
+      key: path,
+      content: {
+        icon: <MaterialFileIcon fileName={name} size={16} />,
+        title: name.slice(0, dot),
+        subtitle: path,
+      },
+      type,
+      kind: { type: "file", fileType: type },
+      open: { type: "call", run: () => open(path) },
+      openLabel: `${copy.open} ${path}`,
+      onRemove: null,
+      removeLabel: "",
+    });
+  });
   return (
-    <View style={s.card}>
-      <Text style={s.accent}>
-        {copy.changed} · {copy.documents} ({recent.length})
+    <View style={styles.group}>
+      <Text style={styles.label}>
+        {copy.updatedDocuments} · {entries.length < recent.length ? `${entries.length}/` : ""}
+        {recent.length}
       </Text>
-      {links.map((file) => (
-        <Button key={file.path} size="sm" onPress={file.show} numberOfLines={1}>
-          {file.path}
-        </Button>
-      ))}
+      <CompactAttachments entries={entries} listPlacement="top-start" />
     </View>
   );
 }
+
+const styles = StyleSheet.create((theme) => ({
+  group: { marginTop: theme.spacing[4], gap: theme.spacing[2], minWidth: 0 },
+  label: {
+    color: theme.colors.foregroundMuted,
+    fontSize: theme.fontSize.sm,
+    fontWeight: theme.fontWeight.medium,
+  },
+}));
